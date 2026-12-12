@@ -2,7 +2,7 @@
 
 ResolveAI is a multi-tenant customer support platform. Companies manage support tickets and teams, and an AI assistant answers common questions using the company's own documentation (RAG).
 
-> **Status:** Phase 1 (foundation and authentication) is complete. Tickets, the knowledge base and AI features are in progress. See the [roadmap](#roadmap).
+> **Status:** Phases 1 and 2 (authentication, users, tickets and teams) are complete. The knowledge base and AI features are next. See the [roadmap](#roadmap).
 
 ## Tech stack
 
@@ -23,15 +23,17 @@ ResolveAI is a multi-tenant customer support platform. Companies manage support 
 resolve-ai/
 ├── frontend/                 Next.js app
 │   └── src/
-│       ├── app/              Routes: (auth)/login, (auth)/register, (dashboard)/dashboard
-│       ├── components/       UI (shadcn/ui), auth forms, providers
-│       ├── lib/              API client, validation schemas
+│       ├── app/              Routes: login, register, dashboard, tickets, teams, users
+│       ├── components/       UI (shadcn/ui) and feature components (tickets, teams, users)
+│       ├── lib/              API client, TanStack Query hooks, validation schemas
 │       └── types/
 ├── backend/                  NestJS API
 │   ├── prisma/               Schema and migrations
 │   ├── src/
 │   │   ├── auth/             Register, login, refresh, logout, guards
 │   │   ├── users/            User management (organization-scoped)
+│   │   ├── teams/            Teams and team membership
+│   │   ├── tickets/          Tickets, status lifecycle, messages and internal notes
 │   │   ├── rate-limit/       Global and auth-specific throttling
 │   │   ├── prisma/           Shared PrismaService
 │   │   ├── config/           Zod-validated environment
@@ -49,9 +51,9 @@ Every company is an **organization**. Users belong to one organization, and ever
 | Role | Can do |
 | --- | --- |
 | `ADMIN` | Everything in the organization, including managing admins and managers |
-| `MANAGER` | Manage agents and customers, view all users |
-| `AGENT` | Handle support tickets |
-| `CUSTOMER` | Submit tickets and chat with the AI assistant |
+| `MANAGER` | Manage agents, customers and teams; assign tickets to anyone |
+| `AGENT` | Work on any ticket in the organization; pick up unassigned tickets; write internal notes |
+| `CUSTOMER` | Open tickets, reply to and close their own tickets (never sees internal notes) |
 
 ## Authentication design
 
@@ -61,6 +63,34 @@ Every company is an **organization**. Users belong to one organization, and ever
 - **Global guard:** every route requires a valid token unless it is marked `@Public()`. The user is reloaded on every request, so a deactivated account or a role change takes effect immediately.
 - **Timing-safe login:** unknown emails are checked against a dummy Argon2 hash, so response time doesn't reveal which emails are registered.
 - **Hardening:** rate limiting (10/min on login and register), an origin check against login CSRF, `helmet` security headers, strict CORS, and validated environment variables (the app refuses to start without a strong JWT secret).
+
+## Ticket lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> OPEN
+    OPEN --> IN_PROGRESS
+    OPEN --> WAITING_ON_CUSTOMER
+    IN_PROGRESS --> WAITING_ON_CUSTOMER
+    WAITING_ON_CUSTOMER --> IN_PROGRESS: customer replies (assigned)
+    WAITING_ON_CUSTOMER --> OPEN: customer replies (unassigned)
+    OPEN --> RESOLVED
+    IN_PROGRESS --> RESOLVED
+    WAITING_ON_CUSTOMER --> RESOLVED
+    RESOLVED --> IN_PROGRESS: customer replies
+    RESOLVED --> CLOSED
+    OPEN --> CLOSED
+    IN_PROGRESS --> CLOSED
+    WAITING_ON_CUSTOMER --> CLOSED
+    CLOSED --> OPEN: staff reopen
+```
+
+- **Per-organization numbers:** tickets are numbered #1, #2, ... inside each organization. The next number comes from an atomic `UPDATE ... SET ticket_sequence = ticket_sequence + 1`, so concurrent tickets never share a number.
+- **Allowed moves only:** the transitions above are enforced by the API (`ticket-status.ts`, unit tested) and mirrored in the UI, which only offers valid statuses. A closed ticket can only be reopened by staff.
+- **No lost updates:** every change takes a row lock on the ticket (`SELECT ... FOR UPDATE`) inside a transaction, so two agents changing the same ticket at once are applied one after the other.
+- **Activity history:** every status, priority, assignee and team change is recorded as an event with who did it. Names are stored as a snapshot, so the history stays true after people or teams are renamed.
+- **Response metrics:** `firstResponseAt`, `resolvedAt` and `closedAt` are maintained automatically for the analytics planned in Phase 4. Internal notes don't count as a first response.
+- **Assignment rules:** managers assign anyone. Agents pick up unassigned tickets for themselves or hand back their own, but can't take a colleague's ticket.
 
 ## Getting started
 
@@ -116,6 +146,19 @@ Open http://localhost:3000, create a workspace, and you're signed in as its admi
 | `PATCH` | `/api/users/:id` | Admin, manager |
 | `PATCH` | `/api/users/me` | Signed in |
 | `POST` | `/api/users/me/password` | Signed in (signs out every session) |
+| `GET` | `/api/teams`, `/api/teams/:id` | Staff |
+| `POST` | `/api/teams` | Admin, manager |
+| `PATCH`, `DELETE` | `/api/teams/:id` | Admin, manager |
+| `PUT`, `DELETE` | `/api/teams/:id/members/:userId` | Admin, manager (only staff can join a team) |
+| `POST` | `/api/tickets` | Customers (for themselves), staff (for a customer) |
+| `GET` | `/api/tickets` | Signed in: staff see all tickets, customers their own. Filters: `status` (comma list), `priority`, `assigneeId` (`me`, `none` or an id), `teamId`, `search` (subject or `#number`) |
+| `GET` | `/api/tickets/summary` | Signed in: counts by status, assigned to me, unassigned |
+| `GET` | `/api/tickets/:id` | Ticket with its activity history |
+| `PATCH` | `/api/tickets/:id` | Staff: status, priority, assignee, team, subject. Customers: close only |
+| `GET` | `/api/tickets/:id/messages` | Conversation (internal notes hidden from customers) |
+| `POST` | `/api/tickets/:id/messages` | Reply; staff can add `isInternal: true` notes |
+
+All list endpoints use cursor pagination (`?limit=&cursor=` returning `{ data, nextCursor }`) on time-ordered UUIDv7 ids.
 
 ## Testing
 
@@ -131,6 +174,6 @@ The e2e suite creates and migrates a separate `resolveai_test` database, and tru
 ## Roadmap
 
 - [x] **Phase 1: Foundation.** Docker, Prisma schema, JWT auth with refresh rotation, RBAC, users module, login and register UI.
-- [ ] **Phase 2: Tickets and teams.** Ticket lifecycle, assignment, comments, teams and departments.
+- [x] **Phase 2: Tickets and teams.** Ticket lifecycle with enforced transitions, per-organization numbering, assignment rules, replies and internal notes, activity history, teams, and the tickets, teams and users UI.
 - [ ] **Phase 3: Knowledge base and AI.** Document upload, embeddings in pgvector, RAG chatbot, ticket classification and priority detection, reply suggestions.
 - [ ] **Phase 4: Real-time and insights.** WebSocket notifications, analytics dashboard, audit logs, BullMQ background jobs.
