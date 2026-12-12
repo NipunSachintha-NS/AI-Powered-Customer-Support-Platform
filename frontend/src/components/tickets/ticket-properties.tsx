@@ -4,7 +4,7 @@ import { useState } from "react"
 import { Loader2Icon, UserPlusIcon, UserMinusIcon } from "lucide-react"
 import { useAuth } from "@/components/providers/auth-provider"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   Dialog,
   DialogClose,
@@ -97,9 +97,13 @@ export function StaffTicketProperties({ ticket }: { ticket: Ticket }) {
 
   return (
     <Card size="sm">
-      <CardHeader className="flex-row items-center justify-between">
+      <CardHeader>
         <CardTitle>Details</CardTitle>
-        {busy && <Loader2Icon className="text-muted-foreground size-4 animate-spin" aria-label="Saving" />}
+        {busy && (
+          <CardAction>
+            <Loader2Icon className="text-muted-foreground size-4 animate-spin" aria-label="Saving" />
+          </CardAction>
+        )}
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <SelectField
