@@ -146,73 +146,62 @@ export class UsersService {
     const changesAccess =
       input.role !== undefined || input.isActive !== undefined;
 
-    try {
-      return await this.prisma.$transaction(async (tx) => {
-        if (changesAccess) {
-          await tx.$queryRaw`
+    return this.prisma.$transaction(async (tx) => {
+      if (changesAccess) {
+        await tx.$queryRaw`
             SELECT id FROM users
             WHERE organization_id = ${actor.organizationId}::uuid
               AND role = 'ADMIN' AND is_active
             ORDER BY id
             FOR NO KEY UPDATE`;
-        }
-
-        const target = await tx.user.findFirst({
-          where: { id, organizationId: actor.organizationId },
-          select: { role: true },
-        });
-        if (!target) throw new NotFoundException('User not found');
-
-        this.assertCanManageRole(actor, target.role);
-        if (input.role) this.assertCanManageRole(actor, input.role);
-
-        const updated = await tx.user.update({
-          where: { id },
-          data: input,
-          select: userSelect,
-        });
-
-        const activeAdmins = changesAccess
-          ? await tx.user.count({
-              where: {
-                organizationId: actor.organizationId,
-                role: Role.ADMIN,
-                isActive: true,
-              },
-            })
-          : 1;
-        if (activeAdmins === 0) {
-          throw new ConflictException(
-            'The organization must keep at least one active admin',
-          );
-        }
-
-        // Customers can't be in teams, so a demotion leaves them all
-        if (input.role === Role.CUSTOMER) {
-          await tx.teamMember.deleteMany({ where: { userId: id } });
-        }
-
-        // A deactivated user is signed out everywhere immediately
-        if (input.isActive === false) {
-          await this.tokens.revokeAllForUser(id, tx);
-        }
-
-        // Someone who can no longer work tickets hands theirs back
-        if (input.isActive === false || input.role === Role.CUSTOMER) {
-          await this.releaseTickets(tx, actor, updated);
-        }
-        return updated;
-      });
-    } catch (error) {
-      // P2034: a deadlock with a concurrent transaction (rare, safe to retry)
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2034'
-      ) {
-        throw new ConflictException('Concurrent update, please retry');
       }
-      throw error;
-    }
+
+      const target = await tx.user.findFirst({
+        where: { id, organizationId: actor.organizationId },
+        select: { role: true },
+      });
+      if (!target) throw new NotFoundException('User not found');
+
+      this.assertCanManageRole(actor, target.role);
+      if (input.role) this.assertCanManageRole(actor, input.role);
+
+      const updated = await tx.user.update({
+        where: { id },
+        data: input,
+        select: userSelect,
+      });
+
+      const activeAdmins = changesAccess
+        ? await tx.user.count({
+            where: {
+              organizationId: actor.organizationId,
+              role: Role.ADMIN,
+              isActive: true,
+            },
+          })
+        : 1;
+      if (activeAdmins === 0) {
+        throw new ConflictException(
+          'The organization must keep at least one active admin',
+        );
+      }
+
+      // Customers can't be in teams, so a demotion leaves them all
+      if (input.role === Role.CUSTOMER) {
+        await tx.teamMember.deleteMany({ where: { userId: id } });
+      }
+
+      // A deactivated user is signed out everywhere immediately
+      if (input.isActive === false) {
+        await this.tokens.revokeAllForUser(id, tx);
+      }
+
+      // Someone who can no longer work tickets hands theirs back
+      if (input.isActive === false || input.role === Role.CUSTOMER) {
+        await this.releaseTickets(tx, actor, updated);
+      }
+      return updated;
+    });
   }
 
   updateProfile(
