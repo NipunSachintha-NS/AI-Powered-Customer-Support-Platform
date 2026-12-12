@@ -18,7 +18,8 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { ApiError } from "@/lib/api"
-import { fieldErrors, registerSchema } from "@/lib/validation/auth"
+import { registerSchema } from "@/lib/validation/auth"
+import { fieldErrors } from "@/lib/validation/form"
 
 type FieldName = "organizationName" | "firstName" | "lastName" | "email" | "password"
 
