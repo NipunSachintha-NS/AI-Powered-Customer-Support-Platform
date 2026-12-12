@@ -1,0 +1,50 @@
+// ResolveAI database schema
+// Docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// Access level of a user inside their organization.
+enum Role {
+  ADMIN // full control of the organization
+  MANAGER // manages teams, tickets and agents
+  AGENT // handles support tickets
+  CUSTOMER // submits tickets and chats with the AI assistant
+}
+
+/// A company (tenant) using ResolveAI. All data is scoped to an organization.
+model Organization {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  users User[]
+
+  @@map("organizations")
+}
+
+model User {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  email          String   @unique
+  passwordHash   String   @map("password_hash")
+  firstName      String   @map("first_name")
+  lastName       String   @map("last_name")
+  role           Role     @default(CUSTOMER)
+  isActive       Boolean  @default(true) @map("is_active")
+  organizationId String   @map("organization_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, role])
+  @@map("users")
+}
