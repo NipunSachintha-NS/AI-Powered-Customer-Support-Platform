@@ -366,8 +366,8 @@ describe('Tickets (e2e)', () => {
         (await setTicket(agent, t.id, { assigneeId: agent.id })).assignee?.id,
       ).toBe(agent.id);
 
-      // colleague's ticket cannot be taken or reassigned
-      await setTicket(other, t.id, { assigneeId: other.id }, 403);
+      // colleague's ticket cannot be taken (409: they got there first) or reassigned
+      await setTicket(other, t.id, { assigneeId: other.id }, 409);
       await setTicket(other, t.id, { assigneeId: null }, 403);
       await setTicket(agent, t.id, { assigneeId: other.id }, 403);
 

@@ -91,30 +91,23 @@ export class TicketsService {
       );
     }
 
-    // Customers open tickets for themselves; staff open them for a customer
-    let customerId = actor.id;
-    if (!isCustomer) {
-      if (!input.customerId) {
-        throw new BadRequestException(
-          'customerId is required when staff open a ticket',
-        );
-      }
-      await this.assertActiveCustomer(actor, input.customerId);
-      customerId = input.customerId;
+    if (!isCustomer && !input.customerId) {
+      throw new BadRequestException(
+        'customerId is required when staff open a ticket',
+      );
     }
-    if (input.assigneeId) {
-      this.assertCanAssign(actor, null, input.assigneeId);
-      await this.findAssignee(this.prisma, actor, input.assigneeId);
-    }
-    if (input.teamId) await this.findTeam(this.prisma, actor, input.teamId);
+    if (input.assigneeId) this.assertCanAssign(actor, null, input.assigneeId);
 
     return this.prisma.$transaction(async (tx) => {
-      // Atomic increment, so concurrent tickets never share a number
-      const { ticketSequence: number } = await tx.organization.update({
-        where: { id: actor.organizationId },
-        data: { ticketSequence: { increment: 1 } },
-        select: { ticketSequence: true },
-      });
+      // Customers open tickets for themselves; staff open them for a customer
+      const customerId = input.customerId ?? actor.id;
+      if (!isCustomer) await this.lockCustomer(tx, actor, customerId);
+      if (input.assigneeId) {
+        await this.lockAssignee(tx, actor, input.assigneeId);
+      }
+      if (input.teamId) await this.lockTeam(tx, actor, input.teamId);
+
+      const number = await this.nextTicketNumber(tx, actor.organizationId);
       return tx.ticket.create({
         data: {
           number,
@@ -202,8 +195,7 @@ export class TicketsService {
   async update(actor: AuthUser, id: string, input: UpdateTicketInput) {
     if (actor.role === Role.CUSTOMER) {
       const onlyClosing =
-        Object.keys(input).length === 1 &&
-        input.status === TicketStatus.CLOSED;
+        Object.keys(input).length === 1 && input.status === TicketStatus.CLOSED;
       if (!onlyClosing) {
         throw new ForbiddenException('Customers can only close their tickets');
       }
@@ -214,7 +206,9 @@ export class TicketsService {
       const data: Prisma.TicketUncheckedUpdateInput = {};
       const events: NewEvent[] = [];
 
-      if (input.subject !== undefined) data.subject = input.subject;
+      if (input.subject !== undefined && input.subject !== current.subject) {
+        data.subject = input.subject;
+      }
 
       if (input.status && input.status !== current.status) {
         if (!canTransition(current.status, input.status)) {
@@ -249,7 +243,7 @@ export class TicketsService {
       ) {
         this.assertCanAssign(actor, current.assigneeId, input.assigneeId);
         const next = input.assigneeId
-          ? await this.findAssignee(tx, actor, input.assigneeId)
+          ? await this.lockAssignee(tx, actor, input.assigneeId)
           : null;
         data.assigneeId = input.assigneeId;
         events.push({
@@ -261,7 +255,7 @@ export class TicketsService {
 
       if (input.teamId !== undefined && input.teamId !== current.teamId) {
         const next = input.teamId
-          ? await this.findTeam(tx, actor, input.teamId)
+          ? await this.lockTeam(tx, actor, input.teamId)
           : null;
         data.teamId = input.teamId;
         events.push({
@@ -305,6 +299,7 @@ export class TicketsService {
     const ticket = await tx.ticket.findFirst({
       where: { id, ...ticketScope(actor) },
       select: {
+        subject: true,
         status: true,
         priority: true,
         assigneeId: true,
@@ -330,27 +325,42 @@ export class TicketsService {
     if (isManager(actor.role)) return;
     const pickingUp = current === null && next === actor.id;
     const handingBack = current === actor.id && next === null;
-    if (!pickingUp && !handingBack) {
-      throw new ForbiddenException(
-        'Agents can only take unassigned tickets or unassign themselves',
-      );
+    if (pickingUp || handingBack) return;
+    // Usually two agents clicking "Assign to me" at once: the other one won
+    if (next === actor.id) {
+      throw new ConflictException('Someone else already picked up this ticket');
     }
+    throw new ForbiddenException(
+      'Agents can only take unassigned tickets or unassign themselves',
+    );
   }
 
-  private async findAssignee(
-    db: Prisma.TransactionClient,
+  /**
+   * Hands out the next ticket number. The UPDATE locks the organization row
+   * until commit, so concurrent tickets queue here and never share a number,
+   * and a rolled-back ticket gives its number back.
+   */
+  private async nextTicketNumber(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+  ): Promise<number> {
+    const [row] = await tx.$queryRaw<{ ticket_sequence: number }[]>`
+      UPDATE organizations SET ticket_sequence = ticket_sequence + 1
+      WHERE id = ${organizationId}::uuid
+      RETURNING ticket_sequence`;
+    return row!.ticket_sequence;
+  }
+
+  // The lookups below check a referenced row and lock it (FOR SHARE) until
+  // the ticket transaction commits, so it can't be deleted, deactivated or
+  // demoted between the check and the write.
+
+  private async lockAssignee(
+    tx: Prisma.TransactionClient,
     actor: AuthUser,
     id: string,
   ) {
-    const user = await db.user.findFirst({
-      where: {
-        id,
-        organizationId: actor.organizationId,
-        isActive: true,
-        role: { in: [...STAFF_ROLES] },
-      },
-      select: { firstName: true, lastName: true },
-    });
+    const user = await this.lockUser(tx, actor, id, [...STAFF_ROLES]);
     if (!user) {
       throw new BadRequestException(
         'Assignee must be an active staff member of your organization',
@@ -359,33 +369,47 @@ export class TicketsService {
     return user;
   }
 
-  private async findTeam(
-    db: Prisma.TransactionClient,
+  private async lockCustomer(
+    tx: Prisma.TransactionClient,
     actor: AuthUser,
     id: string,
-  ) {
-    const team = await db.team.findFirst({
-      where: { id, organizationId: actor.organizationId },
-      select: { name: true },
-    });
-    if (!team) throw new BadRequestException('Team not found');
-    return team;
-  }
-
-  private async assertActiveCustomer(actor: AuthUser, id: string) {
-    const customer = await this.prisma.user.findFirst({
-      where: {
-        id,
-        organizationId: actor.organizationId,
-        role: Role.CUSTOMER,
-        isActive: true,
-      },
-      select: { id: true },
-    });
+  ): Promise<void> {
+    const customer = await this.lockUser(tx, actor, id, [Role.CUSTOMER]);
     if (!customer) {
       throw new BadRequestException(
         'customerId must be an active customer in your organization',
       );
     }
+  }
+
+  private async lockUser(
+    tx: Prisma.TransactionClient,
+    actor: AuthUser,
+    id: string,
+    roles: Role[],
+  ): Promise<{ firstName: string; lastName: string } | null> {
+    const [user] = await tx.$queryRaw<
+      { firstName: string; lastName: string }[]
+    >`
+      SELECT first_name AS "firstName", last_name AS "lastName" FROM users
+      WHERE id = ${id}::uuid
+        AND organization_id = ${actor.organizationId}::uuid
+        AND is_active
+        AND role::text = ANY(${roles}::text[])
+      FOR SHARE`;
+    return user ?? null;
+  }
+
+  private async lockTeam(
+    tx: Prisma.TransactionClient,
+    actor: AuthUser,
+    id: string,
+  ): Promise<{ name: string }> {
+    const [team] = await tx.$queryRaw<{ name: string }[]>`
+      SELECT name FROM teams
+      WHERE id = ${id}::uuid AND organization_id = ${actor.organizationId}::uuid
+      FOR SHARE`;
+    if (!team) throw new BadRequestException('Team not found');
+    return team;
   }
 }

@@ -4,7 +4,8 @@ import { TicketPriority, TicketStatus } from '../generated/prisma/client.js';
 const subject = z.string().trim().min(3).max(200);
 const description = z.string().trim().min(1).max(10_000);
 
-export const createTicketSchema = z.object({
+// strictObject: a misspelt optional field (e.g. "assigneId") is an error, not silently ignored
+export const createTicketSchema = z.strictObject({
   subject,
   description,
   // Staff-only fields. TicketsService rejects them from customers.
@@ -42,7 +43,9 @@ export const listTicketsQuerySchema = z.object({
   status: statusList.optional(),
   priority: z.enum(TicketPriority).optional(),
   /** A user id, "me" for my tickets, or "none" for unassigned tickets. */
-  assigneeId: z.union([z.literal('me'), z.literal('none'), z.uuid()]).optional(),
+  assigneeId: z
+    .union([z.literal('me'), z.literal('none'), z.uuid()])
+    .optional(),
   teamId: z.uuid().optional(),
   customerId: z.uuid().optional(),
   /** Matches the subject, or the ticket number as "42" or "#42". */

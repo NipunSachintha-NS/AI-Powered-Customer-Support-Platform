@@ -87,7 +87,8 @@ stateDiagram-v2
 
 - **Per-organization numbers:** tickets are numbered #1, #2, ... inside each organization. The next number comes from an atomic `UPDATE ... SET ticket_sequence = ticket_sequence + 1`, so concurrent tickets never share a number.
 - **Allowed moves only:** the transitions above are enforced by the API (`ticket-status.ts`, unit tested) and mirrored in the UI, which only offers valid statuses. A closed ticket can only be reopened by staff.
-- **No lost updates:** every change takes a row lock on the ticket (`SELECT ... FOR UPDATE`) inside a transaction, so two agents changing the same ticket at once are applied one after the other.
+- **No lost updates:** every change takes a row lock on the ticket (`SELECT ... FOR NO KEY UPDATE`) inside a transaction, so two agents changing the same ticket at once are applied one after the other. When two agents click "Assign to me" together, one wins and the other gets `409`.
+- **No dangling references:** the customer, assignee and team are checked and share-locked (`FOR SHARE`) in the same transaction that writes the ticket, so a team deleted or an agent deactivated at the same moment gives a clean `400`, never a `500`.
 - **Activity history:** every status, priority, assignee and team change is recorded as an event with who did it. Names are stored as a snapshot, so the history stays true after people or teams are renamed.
 - **Response metrics:** `firstResponseAt`, `resolvedAt` and `closedAt` are maintained automatically for the analytics planned in Phase 4. Internal notes don't count as a first response.
 - **Assignment rules:** managers assign anyone. Agents pick up unassigned tickets for themselves or hand back their own, but can't take a colleague's ticket.
