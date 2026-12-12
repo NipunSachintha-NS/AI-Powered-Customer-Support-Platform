@@ -61,8 +61,9 @@ export class AuthController {
     return this.respond(res, await this.auth.login(body, this.meta(req)));
   }
 
+  // Not under AuthThrottle: a 256-bit random token can't be guessed, and the
+  // frontend refreshes on every page load. The global limit still applies.
   @Public()
-  @AuthThrottle()
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
   async refresh(

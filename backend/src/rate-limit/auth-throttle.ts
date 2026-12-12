@@ -1,7 +1,7 @@
 import { Throttle } from '@nestjs/throttler';
 
 /**
- * Stricter limit for credential endpoints (login, register, refresh) to slow
+ * Stricter limit for credential endpoints (login, register) to slow
  * down password guessing and stop Argon2 hashing from exhausting the CPU.
  * Read per request so the value from the validated environment applies.
  */

@@ -36,6 +36,12 @@ describe('Rate limiting (e2e)', () => {
     expect(Number(res.headers['retry-after'])).toBeGreaterThan(0);
   });
 
+  it('does not apply the strict auth limit to token refresh', async () => {
+    for (let i = 0; i < 5; i++) {
+      await request(app.getHttpServer()).post('/api/auth/refresh').expect(401);
+    }
+  });
+
   it('never limits the health check', async () => {
     for (let i = 0; i < 5; i++) {
       await request(app.getHttpServer()).get('/api/health').expect(200);
