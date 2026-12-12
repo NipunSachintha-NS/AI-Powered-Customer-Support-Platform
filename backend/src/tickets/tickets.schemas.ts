@@ -1,0 +1,53 @@
+import { z } from 'zod';
+import { TicketPriority, TicketStatus } from '../generated/prisma/client.js';
+
+const subject = z.string().trim().min(3).max(200);
+const description = z.string().trim().min(1).max(10_000);
+
+export const createTicketSchema = z.object({
+  subject,
+  description,
+  // Staff-only fields. TicketsService rejects them from customers.
+  priority: z.enum(TicketPriority).optional(),
+  customerId: z.uuid().optional(),
+  assigneeId: z.uuid().optional(),
+  teamId: z.uuid().optional(),
+});
+export type CreateTicketInput = z.infer<typeof createTicketSchema>;
+
+export const updateTicketSchema = z
+  .strictObject({
+    subject,
+    status: z.enum(TicketStatus),
+    priority: z.enum(TicketPriority),
+    assigneeId: z.uuid().nullable(),
+    teamId: z.uuid().nullable(),
+  })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, 'Nothing to update');
+export type UpdateTicketInput = z.infer<typeof updateTicketSchema>;
+
+/** `?status=OPEN,IN_PROGRESS` filters by any of several statuses. */
+const statusList = z
+  .string()
+  .transform((s) =>
+    s
+      .split(',')
+      .map((part) => part.trim())
+      .filter(Boolean),
+  )
+  .pipe(z.array(z.enum(TicketStatus)).min(1));
+
+export const listTicketsQuerySchema = z.object({
+  status: statusList.optional(),
+  priority: z.enum(TicketPriority).optional(),
+  /** A user id, "me" for my tickets, or "none" for unassigned tickets. */
+  assigneeId: z.union([z.literal('me'), z.literal('none'), z.uuid()]).optional(),
+  teamId: z.uuid().optional(),
+  customerId: z.uuid().optional(),
+  /** Matches the subject, or the ticket number as "42" or "#42". */
+  search: z.string().trim().min(1).max(100).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  cursor: z.uuid().optional(),
+});
+export type ListTicketsQuery = z.infer<typeof listTicketsQuerySchema>;

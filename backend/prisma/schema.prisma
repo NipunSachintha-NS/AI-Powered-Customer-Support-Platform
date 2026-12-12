@@ -20,14 +20,17 @@ enum Role {
 
 /// A company (tenant) using ResolveAI. All data is scoped to an organization.
 model Organization {
-  id        String   @id @default(uuid(7)) @db.Uuid
-  name      String
-  slug      String   @unique
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id             String   @id @default(uuid(7)) @db.Uuid
+  name           String
+  slug           String   @unique
+  /// Last ticket number handed out. Tickets are numbered #1, #2, ... per organization.
+  ticketSequence Int      @default(0) @map("ticket_sequence")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  users User[]
-  teams Team[]
+  users   User[]
+  teams   Team[]
+  tickets Ticket[]
 
   @@map("organizations")
 }
@@ -44,9 +47,12 @@ model User {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  refreshTokens RefreshToken[]
-  teamMembers   TeamMember[]
+  organization     Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  refreshTokens    RefreshToken[]
+  teamMembers      TeamMember[]
+  requestedTickets Ticket[]       @relation("TicketCustomer")
+  assignedTickets  Ticket[]       @relation("TicketAssignee")
+  ticketEvents     TicketEvent[]
 
   @@index([organizationId, role])
   @@map("users")
@@ -63,6 +69,7 @@ model Team {
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   members      TeamMember[]
+  tickets      Ticket[]
 
   @@unique([organizationId, name])
   @@map("teams")
@@ -102,4 +109,81 @@ model RefreshToken {
   @@index([familyId])
   @@index([userId])
   @@map("refresh_tokens")
+}
+
+/// Where a ticket is in its life. Allowed moves are in src/tickets/ticket-status.ts.
+enum TicketStatus {
+  OPEN // new, or the customer replied: needs an agent
+  IN_PROGRESS // an agent is working on it
+  WAITING_ON_CUSTOMER // the agent asked the customer something
+  RESOLVED // the agent thinks it is solved; a customer reply reopens it
+  CLOSED // done; only staff can reopen it
+}
+
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+/// A customer's support request.
+model Ticket {
+  id              String         @id @default(uuid(7)) @db.Uuid
+  /// Human-friendly number, unique inside the organization (#1, #2, ...)
+  number          Int
+  subject         String
+  description     String
+  status          TicketStatus   @default(OPEN)
+  priority        TicketPriority @default(MEDIUM)
+  organizationId  String         @map("organization_id") @db.Uuid
+  customerId      String         @map("customer_id") @db.Uuid
+  assigneeId      String?        @map("assignee_id") @db.Uuid
+  teamId          String?        @map("team_id") @db.Uuid
+  /// First public reply from staff. Used for response-time analytics.
+  firstResponseAt DateTime?      @map("first_response_at") @db.Timestamptz(3)
+  resolvedAt      DateTime?      @map("resolved_at") @db.Timestamptz(3)
+  closedAt        DateTime?      @map("closed_at") @db.Timestamptz(3)
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer     User          @relation("TicketCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+  assignee     User?         @relation("TicketAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  team         Team?         @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  events       TicketEvent[]
+
+  @@unique([organizationId, number])
+  @@index([organizationId, status])
+  @@index([organizationId, assigneeId])
+  @@index([customerId])
+  @@index([teamId])
+  @@map("tickets")
+}
+
+enum TicketEventType {
+  CREATED
+  STATUS_CHANGED
+  PRIORITY_CHANGED
+  ASSIGNEE_CHANGED
+  TEAM_CHANGED
+}
+
+/// One entry in a ticket's activity history, e.g. "Grace changed status from OPEN to RESOLVED".
+/// fromValue/toValue hold the enum value for status and priority changes, and a snapshot of
+/// the person's or team's name for assignment changes, so history stays true after renames.
+model TicketEvent {
+  id        String          @id @default(uuid(7)) @db.Uuid
+  ticketId  String          @map("ticket_id") @db.Uuid
+  actorId   String?         @map("actor_id") @db.Uuid
+  type      TicketEventType
+  fromValue String?         @map("from_value")
+  toValue   String?         @map("to_value")
+  createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  actor  User?  @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([ticketId])
+  @@map("ticket_events")
 }
