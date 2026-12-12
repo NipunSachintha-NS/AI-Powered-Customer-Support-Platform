@@ -1,0 +1,106 @@
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { AppModule } from '../../src/app.module.js';
+import { configureApp } from '../../src/app.setup.js';
+import { PrismaService } from '../../src/prisma/prisma.service.js';
+
+export type RoleName = 'ADMIN' | 'MANAGER' | 'AGENT' | 'CUSTOMER';
+
+export interface Session {
+  id: string;
+  email: string;
+  token: string;
+}
+
+export const PASSWORD = 'correct horse battery';
+export const UNKNOWN_ID = '0198a000-0000-7000-8000-000000000000';
+
+/**
+ * Boots the real app once per describe block and returns request helpers.
+ * Must be called inside a `describe`.
+ */
+export function useApp() {
+  let app: INestApplication;
+  let prisma: PrismaService;
+  const http = () => request(app.getHttpServer());
+
+  // Each user creation and sign-in hashes with argon2: setup can be slow.
+  vi.setConfig({ testTimeout: 60_000 });
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+    app = moduleRef.createNestApplication();
+    configureApp(app);
+    await app.init();
+    prisma = app.get(PrismaService);
+  });
+
+  afterAll(() => app.close());
+
+  const toSession = (res: request.Response): Session => ({
+    id: res.body.user.id,
+    email: res.body.user.email,
+    token: res.body.accessToken,
+  });
+
+  /** Registers a new organization and returns its admin. */
+  const registerOrg = async (name: string): Promise<Session> =>
+    toSession(
+      await http()
+        .post('/api/auth/register')
+        .send({
+          organizationName: name,
+          firstName: 'Admin',
+          lastName: name,
+          email: `admin@${name.toLowerCase()}.example`,
+          password: PASSWORD,
+        })
+        .expect(201),
+    );
+
+  let counter = 0;
+  /** Creates a user through the API as `by`, then signs them in. */
+  const makeUser = async (by: Session, role: RoleName): Promise<Session> => {
+    counter += 1;
+    const email = `${role.toLowerCase()}${counter}@x.example`;
+    await http()
+      .post('/api/users')
+      .set('Authorization', `Bearer ${by.token}`)
+      .send({
+        email,
+        firstName: role.charAt(0) + role.slice(1).toLowerCase(),
+        lastName: `N${counter}`,
+        role,
+        password: PASSWORD,
+      })
+      .expect(201);
+    return toSession(
+      await http()
+        .post('/api/auth/login')
+        .send({ email, password: PASSWORD })
+        .expect(200),
+    );
+  };
+
+  const send =
+    (method: 'get' | 'post' | 'patch' | 'put' | 'delete') =>
+    (s: Session, url: string, body?: object) => {
+      const req = http()[method](url).set('Authorization', `Bearer ${s.token}`);
+      return body === undefined ? req : req.send(body);
+    };
+
+  return {
+    http,
+    prisma: () => prisma,
+    registerOrg,
+    makeUser,
+    get: send('get'),
+    post: send('post'),
+    patch: send('patch'),
+    put: send('put'),
+    del: send('delete'),
+  };
+}
