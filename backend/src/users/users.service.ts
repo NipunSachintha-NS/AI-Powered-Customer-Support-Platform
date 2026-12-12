@@ -1,0 +1,226 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { Prisma, Role } from '../generated/prisma/client.js';
+import type { AuthUser } from '../auth/auth.types.js';
+import { PasswordService } from '../auth/password.service.js';
+import { TokenService } from '../auth/token.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import type {
+  ChangePasswordInput,
+  CreateUserInput,
+  ListUsersQuery,
+  UpdateProfileInput,
+  UpdateUserInput,
+} from './users.schemas.js';
+
+/** Fields returned by the API. Never includes the password hash. */
+export const userSelect = {
+  id: true,
+  email: true,
+  firstName: true,
+  lastName: true,
+  role: true,
+  isActive: true,
+  organizationId: true,
+  createdAt: true,
+  updatedAt: true,
+} as const satisfies Prisma.UserSelect;
+
+export type PublicUser = Prisma.UserGetPayload<{ select: typeof userSelect }>;
+
+/** Roles a MANAGER may create and manage. ADMIN manages everyone. */
+const MANAGER_MANAGEABLE: readonly Role[] = [Role.AGENT, Role.CUSTOMER];
+
+@Injectable()
+export class UsersService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly passwords: PasswordService,
+    private readonly tokens: TokenService,
+  ) {}
+
+  /** Cursor pagination: UUIDv7 ids are time-ordered, so `id > cursor` is stable. */
+  async list(actor: AuthUser, query: ListUsersQuery) {
+    const where: Prisma.UserWhereInput = {
+      organizationId: actor.organizationId,
+      role: query.role,
+      isActive: query.isActive,
+      ...(query.search && {
+        OR: [
+          { email: { contains: query.search, mode: 'insensitive' } },
+          { firstName: { contains: query.search, mode: 'insensitive' } },
+          { lastName: { contains: query.search, mode: 'insensitive' } },
+        ],
+      }),
+      ...(query.cursor && { id: { gt: query.cursor } }),
+    };
+
+    const rows = await this.prisma.user.findMany({
+      where,
+      select: userSelect,
+      orderBy: { id: 'asc' },
+      take: query.limit + 1, // one extra row tells us whether there is a next page
+    });
+    const hasMore = rows.length > query.limit;
+    const data = hasMore ? rows.slice(0, query.limit) : rows;
+    return { data, nextCursor: hasMore ? data.at(-1)!.id : null };
+  }
+
+  /** Users from another organization are simply "not found". */
+  async findOne(actor: AuthUser, id: string): Promise<PublicUser> {
+    const isStaff = actor.role === Role.ADMIN || actor.role === Role.MANAGER;
+    if (!isStaff && actor.id !== id) {
+      throw new ForbiddenException('You can only view your own profile');
+    }
+    const user = await this.prisma.user.findFirst({
+      where: { id, organizationId: actor.organizationId },
+      select: userSelect,
+    });
+    if (!user) throw new NotFoundException('User not found');
+    return user;
+  }
+
+  async create(actor: AuthUser, input: CreateUserInput): Promise<PublicUser> {
+    this.assertCanManageRole(actor, input.role);
+    const passwordHash = await this.passwords.hash(input.password);
+
+    try {
+      return await this.prisma.user.create({
+        data: {
+          email: input.email,
+          firstName: input.firstName,
+          lastName: input.lastName,
+          role: input.role,
+          passwordHash,
+          organizationId: actor.organizationId,
+        },
+        select: userSelect,
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException('Email is already registered');
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Admin/manager update of another user. Runs in a SERIALIZABLE transaction so
+   * two admins demoting each other at the same time can't leave the
+   * organization without an active admin.
+   */
+  async update(
+    actor: AuthUser,
+    id: string,
+    input: UpdateUserInput,
+  ): Promise<PublicUser> {
+    if (actor.id === id && (input.role || input.isActive !== undefined)) {
+      throw new BadRequestException(
+        'You cannot change your own role or deactivate yourself',
+      );
+    }
+
+    try {
+      return await this.prisma.$transaction(
+        async (tx) => {
+          const target = await tx.user.findFirst({
+            where: { id, organizationId: actor.organizationId },
+            select: { role: true },
+          });
+          if (!target) throw new NotFoundException('User not found');
+
+          this.assertCanManageRole(actor, target.role);
+          if (input.role) this.assertCanManageRole(actor, input.role);
+
+          const updated = await tx.user.update({
+            where: { id },
+            data: input,
+            select: userSelect,
+          });
+
+          const activeAdmins = await tx.user.count({
+            where: {
+              organizationId: actor.organizationId,
+              role: Role.ADMIN,
+              isActive: true,
+            },
+          });
+          if (activeAdmins === 0) {
+            throw new ConflictException(
+              'The organization must keep at least one active admin',
+            );
+          }
+
+          // A deactivated user is signed out everywhere immediately
+          if (input.isActive === false) {
+            await this.tokens.revokeAllForUser(id, tx);
+          }
+          return updated;
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      );
+    } catch (error) {
+      // P2034: serialization conflict with a concurrent transaction
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2034'
+      ) {
+        throw new ConflictException('Concurrent update, please retry');
+      }
+      throw error;
+    }
+  }
+
+  updateProfile(
+    actor: AuthUser,
+    input: UpdateProfileInput,
+  ): Promise<PublicUser> {
+    return this.prisma.user.update({
+      where: { id: actor.id },
+      data: input,
+      select: userSelect,
+    });
+  }
+
+  /** Changing the password signs out every session, including this one. */
+  async changePassword(
+    actor: AuthUser,
+    input: ChangePasswordInput,
+  ): Promise<void> {
+    const user = await this.prisma.user.findUniqueOrThrow({
+      where: { id: actor.id },
+      select: { passwordHash: true },
+    });
+    const valid = await this.passwords.verify(
+      user.passwordHash,
+      input.currentPassword,
+    );
+    if (!valid) throw new UnauthorizedException('Current password is wrong');
+
+    const passwordHash = await this.passwords.hash(input.newPassword);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: actor.id },
+        data: { passwordHash },
+      });
+      await this.tokens.revokeAllForUser(actor.id, tx);
+    });
+  }
+
+  private assertCanManageRole(actor: AuthUser, role: Role): void {
+    if (actor.role === Role.ADMIN) return;
+    if (actor.role === Role.MANAGER && MANAGER_MANAGEABLE.includes(role)) {
+      return;
+    }
+    throw new ForbiddenException(`You cannot manage users with role ${role}`);
+  }
+}

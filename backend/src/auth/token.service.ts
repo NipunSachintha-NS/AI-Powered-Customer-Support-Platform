@@ -148,6 +148,17 @@ export class TokenService {
     return { token, expiresAt };
   }
 
+  /** Signs a user out everywhere (deactivation, password change). */
+  async revokeAllForUser(
+    userId: string,
+    db: Pick<PrismaService, 'refreshToken'> = this.prisma,
+  ): Promise<void> {
+    await db.refreshToken.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  }
+
   private async revokeFamily(familyId: string): Promise<void> {
     await this.prisma.refreshToken.updateMany({
       where: { familyId, revokedAt: null },
