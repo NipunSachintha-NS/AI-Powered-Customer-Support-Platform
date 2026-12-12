@@ -23,8 +23,29 @@ let accessToken: string | null = null
 let refreshInFlight: Promise<AuthResponse | null> | null = null
 const listeners = new Set<(session: AuthResponse | null) => void>()
 
+/**
+ * Non-secret hint that a refresh cookie probably exists (the cookie itself is
+ * httpOnly, so JavaScript can't see it). Lets first-time visitors skip a
+ * pointless /auth/refresh call on every page load.
+ */
+const SESSION_HINT_KEY = "resolveai.hasSession"
+
+function hasSessionHint(): boolean {
+  try {
+    return localStorage.getItem(SESSION_HINT_KEY) === "1"
+  } catch {
+    return false
+  }
+}
+
 export function setAccessToken(token: string | null) {
   accessToken = token
+  try {
+    if (token) localStorage.setItem(SESSION_HINT_KEY, "1")
+    else localStorage.removeItem(SESSION_HINT_KEY)
+  } catch {
+    // Storage unavailable (private mode): we just refresh every time
+  }
 }
 
 /** Lets the auth provider hear about refreshes and forced sign-outs. */
@@ -41,6 +62,12 @@ export function onSessionChange(listener: (s: AuthResponse | null) => void) {
 export function refreshSession(): Promise<AuthResponse | null> {
   refreshInFlight ??= (async () => {
     try {
+      // Never signed in on this browser: nothing to refresh
+      if (!hasSessionHint()) {
+        await Promise.resolve()
+        listeners.forEach((l) => l(null))
+        return null
+      }
       let res = await fetch(`${API_URL}/auth/refresh`, {
         method: "POST",
         credentials: "include",
