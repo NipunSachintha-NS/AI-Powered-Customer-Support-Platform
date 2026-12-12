@@ -51,9 +51,9 @@ describe('statusTimestamps', () => {
     });
   });
 
-  it('stamps both when closing a ticket that was never resolved', () => {
+  it('leaves resolvedAt empty when closing a ticket that was never resolved', () => {
     expect(statusTimestamps(CLOSED, { resolvedAt: null }, now)).toEqual({
-      resolvedAt: now,
+      resolvedAt: null,
       closedAt: now,
     });
   });

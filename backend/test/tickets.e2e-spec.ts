@@ -451,9 +451,9 @@ describe('Tickets (e2e)', () => {
       expect(reopened.resolvedAt).toBeNull();
       expect(reopened.closedAt).toBeNull();
 
-      // closing without resolving stamps both
+      // closing without resolving stamps only closedAt
       const direct = await setTicket(admin, t.id, { status: 'CLOSED' });
-      expect(direct.resolvedAt).not.toBeNull();
+      expect(direct.resolvedAt).toBeNull();
       expect(direct.closedAt).not.toBeNull();
     });
 

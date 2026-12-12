@@ -28,8 +28,10 @@ export function canTransition(from: TicketStatus, to: TicketStatus): boolean {
 
 /**
  * The lifecycle timestamps after moving to `to`. Resolving stamps resolvedAt,
- * closing stamps closedAt (and resolvedAt if it was never resolved), and any
- * move back to an active status clears both.
+ * closing stamps closedAt, and any move back to an active status clears both.
+ * Closing keeps resolvedAt as it was: a ticket closed without being resolved
+ * (spam, duplicate, the customer gave up) has no resolution time, so it
+ * doesn't count towards time-to-resolve or the resolved count.
  */
 export function statusTimestamps(
   to: TicketStatus,
@@ -40,7 +42,7 @@ export function statusTimestamps(
     case RESOLVED:
       return { resolvedAt: now, closedAt: null };
     case CLOSED:
-      return { resolvedAt: current.resolvedAt ?? now, closedAt: now };
+      return { resolvedAt: current.resolvedAt, closedAt: now };
     default:
       return { resolvedAt: null, closedAt: null };
   }
