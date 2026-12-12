@@ -1,7 +1,8 @@
 "use client"
 
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
-import { api } from "@/lib/api"
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { toast } from "sonner"
+import { api, ApiError } from "@/lib/api"
 import { toQuery } from "@/lib/format"
 import type { Role } from "@/types/auth"
 import type {
@@ -13,6 +14,7 @@ import type {
   TicketListItem,
   TicketMessage,
   TicketPriority,
+  TicketStatus,
   TicketSummary,
 } from "@/types/api"
 
@@ -53,10 +55,17 @@ export function useTicketList(filters: TicketFilters) {
   })
 }
 
+/**
+ * Open ticket pages poll every 15 s so new replies show up without a reload.
+ * (Phase 4 replaces this with WebSocket notifications.)
+ */
+const LIVE_INTERVAL = 15_000
+
 export function useTicket(id: string) {
   return useQuery({
     queryKey: queryKeys.ticket(id),
     queryFn: () => api<Ticket>(`/tickets/${id}`),
+    refetchInterval: LIVE_INTERVAL,
   })
 }
 
@@ -65,6 +74,31 @@ export function useTicketMessages(id: string) {
   return useQuery({
     queryKey: queryKeys.ticketMessages(id),
     queryFn: () => fetchAll<TicketMessage>(`/tickets/${id}/messages`, {}),
+    refetchInterval: LIVE_INTERVAL,
+  })
+}
+
+export interface TicketPatch {
+  subject?: string
+  status?: TicketStatus
+  priority?: TicketPriority
+  assigneeId?: string | null
+  teamId?: string | null
+}
+
+/** PATCH a ticket, then update its cached copy and refresh lists and counts. */
+export function useUpdateTicket(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (patch: TicketPatch) => api<Ticket>(`/tickets/${id}`, { method: "PATCH", body: patch }),
+    onSuccess: (ticket) => {
+      queryClient.setQueryData(queryKeys.ticket(id), ticket)
+      void queryClient.invalidateQueries({ queryKey: ["tickets", "list"] })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.ticketSummary })
+    },
+    onError: (error) => {
+      toast.error(error instanceof ApiError ? error.message : "Could not update the ticket")
+    },
   })
 }
 
