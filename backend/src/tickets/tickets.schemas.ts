@@ -51,3 +51,16 @@ export const listTicketsQuerySchema = z.object({
   cursor: z.uuid().optional(),
 });
 export type ListTicketsQuery = z.infer<typeof listTicketsQuerySchema>;
+
+export const createMessageSchema = z.object({
+  body: z.string().trim().min(1).max(10_000),
+  /** Internal notes are visible to staff only. */
+  isInternal: z.boolean().default(false),
+});
+export type CreateMessageInput = z.infer<typeof createMessageSchema>;
+
+export const listMessagesQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  cursor: z.uuid().optional(),
+});
+export type ListMessagesQuery = z.infer<typeof listMessagesQuerySchema>;

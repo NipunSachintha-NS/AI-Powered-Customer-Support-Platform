@@ -14,6 +14,7 @@ import {
 import type { AuthUser } from '../auth/auth.types.js';
 import { isManager, STAFF_ROLES } from '../common/roles.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { lockTicketRow, ticketScope } from './ticket-access.js';
 import {
   ACTIVE_STATUSES,
   canTransition,
@@ -152,7 +153,7 @@ export class TicketsService {
 
     const rows = await this.prisma.ticket.findMany({
       // AND keeps the access scope from being overridden by a filter
-      where: { AND: [this.scope(actor), filters] },
+      where: { AND: [ticketScope(actor), filters] },
       select: ticketListSelect,
       orderBy: { id: 'desc' },
       take: query.limit + 1,
@@ -164,7 +165,7 @@ export class TicketsService {
 
   /** Counts for the dashboard. */
   async summary(actor: AuthUser) {
-    const scope = this.scope(actor);
+    const scope = ticketScope(actor);
     const active = { in: [...ACTIVE_STATUSES] };
 
     const [grouped, assignedToMe, unassigned] = await Promise.all([
@@ -191,7 +192,7 @@ export class TicketsService {
 
   async findOne(actor: AuthUser, id: string) {
     const ticket = await this.prisma.ticket.findFirst({
-      where: { id, ...this.scope(actor) },
+      where: { id, ...ticketScope(actor) },
       select: ticketDetailSelect,
     });
     if (!ticket) throw new NotFoundException('Ticket not found');
@@ -285,13 +286,6 @@ export class TicketsService {
     });
   }
 
-  /** Staff see every ticket in their organization; customers only their own. */
-  private scope(actor: AuthUser): Prisma.TicketWhereInput {
-    return actor.role === Role.CUSTOMER
-      ? { organizationId: actor.organizationId, customerId: actor.id }
-      : { organizationId: actor.organizationId };
-  }
-
   private searchFilter(search: string): Prisma.TicketWhereInput[] {
     const filters: Prisma.TicketWhereInput[] = [
       { subject: { contains: search, mode: 'insensitive' } },
@@ -301,22 +295,15 @@ export class TicketsService {
     return filters;
   }
 
-  /**
-   * Locks the ticket row until the transaction ends, so two people changing
-   * the same ticket at once are applied one after the other and every check
-   * below sees the latest status.
-   */
+  /** Loads the ticket for an update, holding its row lock. */
   private async lockTicket(
     tx: Prisma.TransactionClient,
     actor: AuthUser,
     id: string,
   ) {
-    await tx.$queryRaw`
-      SELECT id FROM tickets
-      WHERE id = ${id}::uuid AND organization_id = ${actor.organizationId}::uuid
-      FOR UPDATE`;
+    await lockTicketRow(tx, actor, id);
     const ticket = await tx.ticket.findFirst({
-      where: { id, ...this.scope(actor) },
+      where: { id, ...ticketScope(actor) },
       select: {
         status: true,
         priority: true,

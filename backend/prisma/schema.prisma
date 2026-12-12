@@ -47,12 +47,13 @@ model User {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization     Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization     Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   refreshTokens    RefreshToken[]
   teamMembers      TeamMember[]
-  requestedTickets Ticket[]       @relation("TicketCustomer")
-  assignedTickets  Ticket[]       @relation("TicketAssignee")
+  requestedTickets Ticket[]        @relation("TicketCustomer")
+  assignedTickets  Ticket[]        @relation("TicketAssignee")
   ticketEvents     TicketEvent[]
+  ticketMessages   TicketMessage[]
 
   @@index([organizationId, role])
   @@map("users")
@@ -147,11 +148,12 @@ model Ticket {
   createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  customer     User          @relation("TicketCustomer", fields: [customerId], references: [id], onDelete: Cascade)
-  assignee     User?         @relation("TicketAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
-  team         Team?         @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer     User            @relation("TicketCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+  assignee     User?           @relation("TicketAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  team         Team?           @relation(fields: [teamId], references: [id], onDelete: SetNull)
   events       TicketEvent[]
+  messages     TicketMessage[]
 
   @@unique([organizationId, number])
   @@index([organizationId, status])
@@ -186,4 +188,20 @@ model TicketEvent {
 
   @@index([ticketId])
   @@map("ticket_events")
+}
+
+/// A reply on a ticket. Internal notes (isInternal) are visible to staff only.
+model TicketMessage {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  ticketId   String   @map("ticket_id") @db.Uuid
+  authorId   String   @map("author_id") @db.Uuid
+  body       String
+  isInternal Boolean  @default(false) @map("is_internal")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  author User   @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, id])
+  @@map("ticket_messages")
 }
