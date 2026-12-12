@@ -119,9 +119,18 @@ export class UsersService {
   }
 
   /**
-   * Admin/manager update of another user. Runs in a SERIALIZABLE transaction so
-   * two admins demoting each other at the same time can't leave the
-   * organization without an active admin.
+   * Admin/manager update of another user. Runs under READ COMMITTED with row
+   * locks, always taken in this order:
+   * 1. The organization's active admins (FOR NO KEY UPDATE, by id), when the
+   *    role or active flag changes. Two admins demoting each other are then
+   *    applied one after the other, and the second sees no admin would be
+   *    left. Not FOR UPDATE: that would also block foreign key checks on these
+   *    rows (an admin writing a ticket event) and deadlock with ticket writes.
+   * 2. The user itself, by updating it. Ticket and team writes that reference
+   *    this user hold a FOR SHARE lock on it, so this waits for them and the
+   *    statements below see their tickets and memberships. Writes that come
+   *    later see the new role or active flag and are refused.
+   * (A SERIALIZABLE snapshot would be taken too early to see those writes.)
    */
   async update(
     actor: AuthUser,
@@ -134,57 +143,68 @@ export class UsersService {
       );
     }
 
+    const changesAccess =
+      input.role !== undefined || input.isActive !== undefined;
+
     try {
-      return await this.prisma.$transaction(
-        async (tx) => {
-          const target = await tx.user.findFirst({
-            where: { id, organizationId: actor.organizationId },
-            select: { role: true },
-          });
-          if (!target) throw new NotFoundException('User not found');
+      return await this.prisma.$transaction(async (tx) => {
+        if (changesAccess) {
+          await tx.$queryRaw`
+            SELECT id FROM users
+            WHERE organization_id = ${actor.organizationId}::uuid
+              AND role = 'ADMIN' AND is_active
+            ORDER BY id
+            FOR NO KEY UPDATE`;
+        }
 
-          this.assertCanManageRole(actor, target.role);
-          if (input.role) this.assertCanManageRole(actor, input.role);
+        const target = await tx.user.findFirst({
+          where: { id, organizationId: actor.organizationId },
+          select: { role: true },
+        });
+        if (!target) throw new NotFoundException('User not found');
 
-          const updated = await tx.user.update({
-            where: { id },
-            data: input,
-            select: userSelect,
-          });
+        this.assertCanManageRole(actor, target.role);
+        if (input.role) this.assertCanManageRole(actor, input.role);
 
-          const activeAdmins = await tx.user.count({
-            where: {
-              organizationId: actor.organizationId,
-              role: Role.ADMIN,
-              isActive: true,
-            },
-          });
-          if (activeAdmins === 0) {
-            throw new ConflictException(
-              'The organization must keep at least one active admin',
-            );
-          }
+        const updated = await tx.user.update({
+          where: { id },
+          data: input,
+          select: userSelect,
+        });
 
-          // Customers can't be in teams, so a demotion leaves them all
-          if (input.role === Role.CUSTOMER) {
-            await tx.teamMember.deleteMany({ where: { userId: id } });
-          }
+        const activeAdmins = changesAccess
+          ? await tx.user.count({
+              where: {
+                organizationId: actor.organizationId,
+                role: Role.ADMIN,
+                isActive: true,
+              },
+            })
+          : 1;
+        if (activeAdmins === 0) {
+          throw new ConflictException(
+            'The organization must keep at least one active admin',
+          );
+        }
 
-          // A deactivated user is signed out everywhere immediately
-          if (input.isActive === false) {
-            await this.tokens.revokeAllForUser(id, tx);
-          }
+        // Customers can't be in teams, so a demotion leaves them all
+        if (input.role === Role.CUSTOMER) {
+          await tx.teamMember.deleteMany({ where: { userId: id } });
+        }
 
-          // Someone who can no longer work tickets hands theirs back
-          if (input.isActive === false || input.role === Role.CUSTOMER) {
-            await this.releaseTickets(tx, actor, updated);
-          }
-          return updated;
-        },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-      );
+        // A deactivated user is signed out everywhere immediately
+        if (input.isActive === false) {
+          await this.tokens.revokeAllForUser(id, tx);
+        }
+
+        // Someone who can no longer work tickets hands theirs back
+        if (input.isActive === false || input.role === Role.CUSTOMER) {
+          await this.releaseTickets(tx, actor, updated);
+        }
+        return updated;
+      });
     } catch (error) {
-      // P2034: serialization conflict with a concurrent transaction
+      // P2034: a deadlock with a concurrent transaction (rare, safe to retry)
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2034'
@@ -236,25 +256,24 @@ export class UsersService {
    * the tickets return to the unassigned queue instead of waiting on someone
    * who can't sign in or isn't staff any more. Closed tickets keep their
    * assignee as history.
+   *
+   * One UPDATE ... RETURNING: a ticket someone is reassigning right now is
+   * re-checked after their change, and skipped if it's no longer this user's.
    */
   private async releaseTickets(
     tx: Prisma.TransactionClient,
     actor: AuthUser,
     user: PublicUser,
   ): Promise<void> {
-    const tickets = await tx.ticket.findMany({
+    const tickets = await tx.ticket.updateManyAndReturn({
       where: { assigneeId: user.id, status: { not: TicketStatus.CLOSED } },
+      data: { assigneeId: null },
       select: { id: true },
     });
     if (tickets.length === 0) return;
 
-    const ids = tickets.map((t) => t.id);
-    await tx.ticket.updateMany({
-      where: { id: { in: ids } },
-      data: { assigneeId: null },
-    });
     await tx.ticketEvent.createMany({
-      data: ids.map((ticketId) => ({
+      data: tickets.map(({ id: ticketId }) => ({
         ticketId,
         actorId: actor.id,
         type: TicketEventType.ASSIGNEE_CHANGED,

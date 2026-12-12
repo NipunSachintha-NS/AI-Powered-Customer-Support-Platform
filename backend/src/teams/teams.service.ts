@@ -4,7 +4,11 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '../generated/prisma/client.js';
+import {
+  Prisma,
+  type Role,
+  TicketEventType,
+} from '../generated/prisma/client.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { isPrismaError, PrismaCode } from '../common/prisma-errors.js';
 import { isStaff } from '../common/roles.js';
@@ -96,49 +100,73 @@ export class TeamsService {
     }
   }
 
+  /**
+   * Takes the team off its tickets, with a TEAM_CHANGED event on each so their
+   * history says where it went, then deletes it. The team row is locked first:
+   * a ticket being moved into the team right now finishes before we look, and
+   * later ones find the team gone.
+   */
   async remove(actor: AuthUser, id: string): Promise<void> {
-    try {
-      await this.prisma.team.delete({
-        where: { id, organizationId: actor.organizationId },
+    await this.prisma.$transaction(async (tx) => {
+      const [team] = await tx.$queryRaw<{ name: string }[]>`
+        SELECT name FROM teams
+        WHERE id = ${id}::uuid AND organization_id = ${actor.organizationId}::uuid
+        FOR UPDATE`;
+      if (!team) throw new NotFoundException('Team not found');
+
+      const tickets = await tx.ticket.updateManyAndReturn({
+        where: { teamId: id },
+        data: { teamId: null },
+        select: { id: true },
       });
-    } catch (error) {
-      throw this.mapError(error);
-    }
+      if (tickets.length > 0) {
+        await tx.ticketEvent.createMany({
+          data: tickets.map(({ id: ticketId }) => ({
+            ticketId,
+            actorId: actor.id,
+            type: TicketEventType.TEAM_CHANGED,
+            fromValue: team.name,
+            toValue: null,
+          })),
+        });
+      }
+      await tx.team.delete({ where: { id } });
+    });
   }
 
-  /** Idempotent: adding someone who is already a member does nothing. */
+  /**
+   * Idempotent: adding someone who is already a member does nothing.
+   * The team and user rows are share-locked until the membership is written,
+   * so the team can't be deleted, nor the user demoted to customer or
+   * deactivated, between the checks and the insert.
+   */
   async addMember(actor: AuthUser, teamId: string, userId: string) {
-    const [team, user] = await Promise.all([
-      this.prisma.team.findFirst({
-        where: { id: teamId, organizationId: actor.organizationId },
-        select: { id: true },
-      }),
-      this.prisma.user.findFirst({
-        where: { id: userId, organizationId: actor.organizationId },
-        select: { role: true, isActive: true },
-      }),
-    ]);
-    if (!team) throw new NotFoundException('Team not found');
-    if (!user) throw new NotFoundException('User not found');
-    if (!isStaff(user.role)) {
-      throw new BadRequestException('Customers cannot join a team');
-    }
-    if (!user.isActive) {
-      throw new BadRequestException('Inactive users cannot join a team');
-    }
+    await this.prisma.$transaction(async (tx) => {
+      const [team] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM teams
+        WHERE id = ${teamId}::uuid
+          AND organization_id = ${actor.organizationId}::uuid
+        FOR SHARE`;
+      if (!team) throw new NotFoundException('Team not found');
 
-    try {
-      await this.prisma.teamMember.createMany({
+      const [user] = await tx.$queryRaw<{ role: Role; isActive: boolean }[]>`
+        SELECT role, is_active AS "isActive" FROM users
+        WHERE id = ${userId}::uuid
+          AND organization_id = ${actor.organizationId}::uuid
+        FOR SHARE`;
+      if (!user) throw new NotFoundException('User not found');
+      if (!isStaff(user.role)) {
+        throw new BadRequestException('Customers cannot join a team');
+      }
+      if (!user.isActive) {
+        throw new BadRequestException('Inactive users cannot join a team');
+      }
+
+      await tx.teamMember.createMany({
         data: [{ teamId, userId }],
         skipDuplicates: true,
       });
-    } catch (error) {
-      // The team was deleted between the check and the insert
-      if (isPrismaError(error, PrismaCode.ForeignKeyViolation)) {
-        throw new NotFoundException('Team not found');
-      }
-      throw error;
-    }
+    });
   }
 
   async removeMember(
