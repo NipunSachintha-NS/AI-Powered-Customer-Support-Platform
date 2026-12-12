@@ -6,7 +6,12 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { Prisma, Role } from '../generated/prisma/client.js';
+import {
+  Prisma,
+  Role,
+  TicketEventType,
+  TicketStatus,
+} from '../generated/prisma/client.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { PasswordService } from '../auth/password.service.js';
 import { TokenService } from '../auth/token.service.js';
@@ -169,6 +174,11 @@ export class UsersService {
           if (input.isActive === false) {
             await this.tokens.revokeAllForUser(id, tx);
           }
+
+          // Someone who can no longer work tickets hands theirs back
+          if (input.isActive === false || input.role === Role.CUSTOMER) {
+            await this.releaseTickets(tx, actor, updated);
+          }
           return updated;
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
@@ -218,6 +228,39 @@ export class UsersService {
         data: { passwordHash },
       });
       await this.tokens.revokeAllForUser(actor.id, tx);
+    });
+  }
+
+  /**
+   * Unassigns every unfinished ticket (anything not CLOSED) from `user`, so
+   * the tickets return to the unassigned queue instead of waiting on someone
+   * who can't sign in or isn't staff any more. Closed tickets keep their
+   * assignee as history.
+   */
+  private async releaseTickets(
+    tx: Prisma.TransactionClient,
+    actor: AuthUser,
+    user: PublicUser,
+  ): Promise<void> {
+    const tickets = await tx.ticket.findMany({
+      where: { assigneeId: user.id, status: { not: TicketStatus.CLOSED } },
+      select: { id: true },
+    });
+    if (tickets.length === 0) return;
+
+    const ids = tickets.map((t) => t.id);
+    await tx.ticket.updateMany({
+      where: { id: { in: ids } },
+      data: { assigneeId: null },
+    });
+    await tx.ticketEvent.createMany({
+      data: ids.map((ticketId) => ({
+        ticketId,
+        actorId: actor.id,
+        type: TicketEventType.ASSIGNEE_CHANGED,
+        fromValue: `${user.firstName} ${user.lastName}`,
+        toValue: null,
+      })),
     });
   }
 
