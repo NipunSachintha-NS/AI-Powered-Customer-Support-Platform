@@ -1,6 +1,7 @@
 "use client"
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react"
+import { useQueryClient } from "@tanstack/react-query"
 import { api, onSessionChange, refreshSession, setAccessToken } from "@/lib/api"
 import type { AuthResponse, User } from "@/types/auth"
 import type { LoginValues, RegisterValues } from "@/lib/validation/auth"
@@ -20,12 +21,18 @@ const AuthContext = createContext<AuthContextValue | null>(null)
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [status, setStatus] = useState<AuthStatus>("loading")
+  const queryClient = useQueryClient()
 
-  const applySession = useCallback((session: AuthResponse | null) => {
-    setAccessToken(session?.accessToken ?? null)
-    setUser(session?.user ?? null)
-    setStatus(session ? "authenticated" : "unauthenticated")
-  }, [])
+  const applySession = useCallback(
+    (session: AuthResponse | null) => {
+      // Never show one user's cached data to the next person on this browser
+      if (!session) queryClient.clear()
+      setAccessToken(session?.accessToken ?? null)
+      setUser(session?.user ?? null)
+      setStatus(session ? "authenticated" : "unauthenticated")
+    },
+    [queryClient]
+  )
 
   // Restore the session on page load from the httpOnly refresh cookie,
   // and follow refreshes / forced sign-outs triggered by API calls.
