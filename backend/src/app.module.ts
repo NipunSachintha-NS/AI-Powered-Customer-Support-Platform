@@ -5,6 +5,7 @@ import { envSchema } from './config/env.schema.js';
 import { HealthController } from './health/health.controller.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { RateLimitModule } from './rate-limit/rate-limit.module.js';
+import { TeamsModule } from './teams/teams.module.js';
 import { UsersModule } from './users/users.module.js';
 
 @Module({
@@ -14,6 +15,7 @@ import { UsersModule } from './users/users.module.js';
     AuthModule,
     RateLimitModule, // after AuthModule, so limits are per user when signed in
     UsersModule,
+    TeamsModule,
   ],
   controllers: [HealthController],
 })

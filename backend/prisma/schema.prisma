@@ -27,6 +27,7 @@ model Organization {
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   users User[]
+  teams Team[]
 
   @@map("organizations")
 }
@@ -45,9 +46,40 @@ model User {
 
   organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   refreshTokens RefreshToken[]
+  teamMembers   TeamMember[]
 
   @@index([organizationId, role])
   @@map("users")
+}
+
+/// A group of staff, e.g. "Billing" or "Technical support". Tickets can be routed to a team.
+model Team {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  name           String
+  description    String?
+  organizationId String   @map("organization_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  members      TeamMember[]
+
+  @@unique([organizationId, name])
+  @@map("teams")
+}
+
+/// Membership of a staff user in a team. A user can be in several teams.
+model TeamMember {
+  teamId   String   @map("team_id") @db.Uuid
+  userId   String   @map("user_id") @db.Uuid
+  joinedAt DateTime @default(now()) @map("joined_at") @db.Timestamptz(3)
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([teamId, userId])
+  @@index([userId])
+  @@map("team_members")
 }
 
 /// Opaque refresh tokens, stored only as a SHA-256 hash.

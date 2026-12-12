@@ -160,6 +160,11 @@ export class UsersService {
             );
           }
 
+          // Customers can't be in teams, so a demotion leaves them all
+          if (input.role === Role.CUSTOMER) {
+            await tx.teamMember.deleteMany({ where: { userId: id } });
+          }
+
           // A deactivated user is signed out everywhere immediately
           if (input.isActive === false) {
             await this.tokens.revokeAllForUser(id, tx);
