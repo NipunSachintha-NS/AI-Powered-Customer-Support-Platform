@@ -1,0 +1,109 @@
+import type { AuthResponse } from "@/types/auth"
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api"
+
+/** Error thrown for any non-2xx API response, carrying the server's message. */
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+    public readonly details: string[] = []
+  ) {
+    super(message)
+    this.name = "ApiError"
+  }
+}
+
+/**
+ * The access token lives only in memory (never localStorage), so an XSS bug
+ * can't read a long-lived credential. The refresh token is an httpOnly cookie
+ * the browser sends to /api/auth automatically.
+ */
+let accessToken: string | null = null
+let refreshInFlight: Promise<AuthResponse | null> | null = null
+const listeners = new Set<(session: AuthResponse | null) => void>()
+
+export function setAccessToken(token: string | null) {
+  accessToken = token
+}
+
+/** Lets the auth provider hear about refreshes and forced sign-outs. */
+export function onSessionChange(listener: (s: AuthResponse | null) => void) {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+/**
+ * Exchanges the refresh cookie for a new access token. Single-flight: parallel
+ * callers share one request, because the server rotates the refresh token
+ * on each use and treats a replay as a possible theft.
+ */
+export function refreshSession(): Promise<AuthResponse | null> {
+  refreshInFlight ??= (async () => {
+    try {
+      let res = await fetch(`${API_URL}/auth/refresh`, {
+        method: "POST",
+        credentials: "include",
+      })
+      // 409: another tab rotated the token a moment ago; its new cookie is set now
+      if (res.status === 409) {
+        res = await fetch(`${API_URL}/auth/refresh`, {
+          method: "POST",
+          credentials: "include",
+        })
+      }
+      const session = res.ok ? ((await res.json()) as AuthResponse) : null
+      setAccessToken(session?.accessToken ?? null)
+      listeners.forEach((l) => l(session))
+      return session
+    } catch {
+      return null
+    } finally {
+      refreshInFlight = null
+    }
+  })()
+  return refreshInFlight
+}
+
+interface RequestOptions extends Omit<RequestInit, "body"> {
+  body?: unknown
+  /** Internal: prevents an endless refresh loop. */
+  retried?: boolean
+}
+
+/** fetch wrapper: JSON in/out, bearer token, one automatic refresh on 401. */
+export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { body, retried, headers, ...init } = options
+  const res = await fetch(`${API_URL}${path}`, {
+    ...init,
+    credentials: "include",
+    headers: {
+      ...(body !== undefined && { "Content-Type": "application/json" }),
+      ...(accessToken && { Authorization: `Bearer ${accessToken}` }),
+      ...headers,
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  })
+
+  const isAuthRoute = path.startsWith("/auth/")
+  if (res.status === 401 && !retried && !isAuthRoute && accessToken) {
+    const session = await refreshSession()
+    if (session) return api<T>(path, { ...options, retried: true })
+  }
+
+  if (!res.ok) throw await toApiError(res)
+  if (res.status === 204) return undefined as T
+  return (await res.json()) as T
+}
+
+async function toApiError(res: Response): Promise<ApiError> {
+  try {
+    const data = (await res.json()) as { message?: string | string[] }
+    if (Array.isArray(data.message)) {
+      return new ApiError(res.status, data.message[0] ?? res.statusText, data.message)
+    }
+    return new ApiError(res.status, data.message ?? res.statusText)
+  } catch {
+    return new ApiError(res.status, res.statusText)
+  }
+}
