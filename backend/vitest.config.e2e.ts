@@ -28,6 +28,8 @@ export default defineConfig({
       JWT_ACCESS_TTL_SECONDS: '900',
       REFRESH_TOKEN_TTL_DAYS: '7',
       FRONTEND_URL: 'http://localhost:3000',
+      // Tests sign in many times from one IP; the throttle test lowers this itself
+      THROTTLE_AUTH_LIMIT: '1000',
     },
   },
 });

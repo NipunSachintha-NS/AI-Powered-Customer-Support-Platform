@@ -4,12 +4,14 @@ import { AuthModule } from './auth/auth.module.js';
 import { envSchema } from './config/env.schema.js';
 import { HealthController } from './health/health.controller.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { RateLimitModule } from './rate-limit/rate-limit.module.js';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validationSchema: envSchema }),
     PrismaModule,
     AuthModule,
+    RateLimitModule, // after AuthModule, so limits are per user when signed in
   ],
   controllers: [HealthController],
 })

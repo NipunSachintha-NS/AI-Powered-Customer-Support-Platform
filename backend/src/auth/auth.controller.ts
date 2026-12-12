@@ -13,6 +13,7 @@ import { ConfigService } from '@nestjs/config';
 import type { CookieOptions, Request, Response } from 'express';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { Public } from '../common/decorators/public.decorator.js';
+import { AuthThrottle } from '../rate-limit/auth-throttle.js';
 import type { Env } from '../config/env.schema.js';
 import {
   loginSchema,
@@ -38,6 +39,7 @@ export class AuthController {
   ) {}
 
   @Public()
+  @AuthThrottle()
   @Post('register')
   async register(
     @Body({ schema: registerSchema }) body: RegisterInput,
@@ -48,6 +50,7 @@ export class AuthController {
   }
 
   @Public()
+  @AuthThrottle()
   @Post('login')
   @HttpCode(HttpStatus.OK)
   async login(
@@ -59,6 +62,7 @@ export class AuthController {
   }
 
   @Public()
+  @AuthThrottle()
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
   async refresh(

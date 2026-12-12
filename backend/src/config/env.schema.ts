@@ -16,6 +16,12 @@ export const envSchema = z.object({
     .transform((url) => new URL(url).origin),
   DATABASE_URL: z.string().min(1),
   REDIS_URL: z.string().min(1).default('redis://127.0.0.1:6379'),
+  // Set to true behind a reverse proxy / load balancer so req.ip is the client's IP
+  TRUST_PROXY: z.stringbool().default(false),
+
+  // Rate limits (requests per minute)
+  THROTTLE_LIMIT: z.coerce.number().int().positive().default(100),
+  THROTTLE_AUTH_LIMIT: z.coerce.number().int().positive().default(10),
 
   // Auth: HS256 needs a key of at least 32 bytes (generate with `openssl rand -base64 32`)
   JWT_ACCESS_SECRET: z
