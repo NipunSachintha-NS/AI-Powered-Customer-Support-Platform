@@ -58,7 +58,8 @@ export interface TicketMessage {
   body: string
   isInternal: boolean
   createdAt: string
-  author: Person
+  /** Null when the author's account was deleted. */
+  author: Person | null
 }
 
 export interface TicketSummary {

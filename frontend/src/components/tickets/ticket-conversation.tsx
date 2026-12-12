@@ -52,6 +52,8 @@ function Entry({ author, body, createdAt, internal }: EntryProps) {
   )
 }
 
+const DELETED_USER = { firstName: "Deleted", lastName: "user" }
+
 /** The customer's original description followed by every reply, oldest first. */
 export function TicketConversation({ ticket, messages }: { ticket: Ticket; messages: TicketMessage[] }) {
   return (
@@ -64,7 +66,7 @@ export function TicketConversation({ ticket, messages }: { ticket: Ticket; messa
       {messages.map((message) => (
         <Entry
           key={message.id}
-          author={message.author}
+          author={message.author ?? DELETED_USER}
           body={message.body}
           createdAt={message.createdAt}
           internal={message.isInternal}

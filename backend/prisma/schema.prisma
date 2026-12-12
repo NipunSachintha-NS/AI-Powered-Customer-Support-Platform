@@ -149,6 +149,7 @@ model Ticket {
   updatedAt       DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// Deleting a customer erases their tickets with them (right to erasure).
   customer     User            @relation("TicketCustomer", fields: [customerId], references: [id], onDelete: Cascade)
   assignee     User?           @relation("TicketAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
   team         Team?           @relation(fields: [teamId], references: [id], onDelete: SetNull)
@@ -156,9 +157,13 @@ model Ticket {
   messages     TicketMessage[]
 
   @@unique([organizationId, number])
-  @@index([organizationId, status])
-  @@index([organizationId, assigneeId])
-  @@index([customerId])
+  // Lists are "newest first inside my organization", optionally by status or
+  // assignee, so each index ends with id (UUIDv7 = creation order)
+  @@index([organizationId, id])
+  @@index([organizationId, status, id])
+  @@index([organizationId, assigneeId, id])
+  @@index([customerId, id])
+  @@index([assigneeId])
   @@index([teamId])
   @@map("tickets")
 }
@@ -187,6 +192,7 @@ model TicketEvent {
   actor  User?  @relation(fields: [actorId], references: [id], onDelete: SetNull)
 
   @@index([ticketId])
+  @@index([actorId])
   @@map("ticket_events")
 }
 
@@ -194,14 +200,16 @@ model TicketEvent {
 model TicketMessage {
   id         String   @id @default(uuid(7)) @db.Uuid
   ticketId   String   @map("ticket_id") @db.Uuid
-  authorId   String   @map("author_id") @db.Uuid
+  /// Null once the author's account is deleted: the reply stays in the conversation.
+  authorId   String?  @map("author_id") @db.Uuid
   body       String
   isInternal Boolean  @default(false) @map("is_internal")
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
-  author User   @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  author User?  @relation(fields: [authorId], references: [id], onDelete: SetNull)
 
   @@index([ticketId, id])
+  @@index([authorId])
   @@map("ticket_messages")
 }
