@@ -9,9 +9,20 @@ export const envSchema = z.object({
     .enum(['development', 'test', 'production'])
     .default('development'),
   PORT: z.coerce.number().int().positive().default(4000),
-  FRONTEND_URL: z.url().default('http://localhost:3000'),
+  // Normalised to a bare origin ("http://localhost:3000/" -> "http://localhost:3000")
+  FRONTEND_URL: z
+    .url()
+    .default('http://localhost:3000')
+    .transform((url) => new URL(url).origin),
   DATABASE_URL: z.string().min(1),
   REDIS_URL: z.string().min(1).default('redis://127.0.0.1:6379'),
+
+  // Auth: HS256 needs a key of at least 32 bytes (generate with `openssl rand -base64 32`)
+  JWT_ACCESS_SECRET: z
+    .string()
+    .min(32, 'JWT_ACCESS_SECRET must be at least 32 characters'),
+  JWT_ACCESS_TTL_SECONDS: z.coerce.number().int().positive().default(900),
+  REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(7),
 });
 
 export type Env = z.infer<typeof envSchema>;
