@@ -92,6 +92,7 @@ stateDiagram-v2
 - **Activity history:** every status, priority, assignee and team change is recorded as an event with who did it. Names are stored as a snapshot, so the history stays true after people or teams are renamed.
 - **Response metrics:** `firstResponseAt`, `resolvedAt` and `closedAt` are maintained automatically for the analytics planned in Phase 4. Internal notes don't count as a first response.
 - **Assignment rules:** managers assign anyone. Agents pick up unassigned tickets for themselves or hand back their own, but can't take a colleague's ticket.
+- **What customers see:** their own tickets, public replies, the status, priority and who is handling it. Internal notes, the team (internal routing) and priority/team history stay staff-only, and an internal note doesn't change the ticket's "updated" time.
 
 ## Getting started
 

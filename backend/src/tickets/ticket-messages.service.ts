@@ -94,7 +94,9 @@ export class TicketMessagesService {
         select: messageSelect,
       });
 
-      const data: Prisma.TicketUncheckedUpdateInput = { updatedAt: now };
+      const data: Prisma.TicketUncheckedUpdateInput = {};
+      // updatedAt is visible to the customer, so an internal note leaves it
+      if (!input.isInternal) data.updatedAt = now;
 
       if (!isCustomer && !input.isInternal && !ticket.firstResponseAt) {
         data.firstResponseAt = now;
@@ -121,7 +123,9 @@ export class TicketMessagesService {
         });
       }
 
-      await tx.ticket.update({ where: { id: ticketId }, data });
+      if (Object.keys(data).length > 0) {
+        await tx.ticket.update({ where: { id: ticketId }, data });
+      }
       return message;
     });
   }

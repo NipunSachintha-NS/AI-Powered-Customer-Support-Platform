@@ -68,6 +68,40 @@ const ticketDetailSelect = {
   },
 } as const satisfies Prisma.TicketSelect;
 
+type TicketListItem = Prisma.TicketGetPayload<{
+  select: typeof ticketListSelect;
+}>;
+type TicketDetail = Prisma.TicketGetPayload<{
+  select: typeof ticketDetailSelect;
+}>;
+
+/** The history a customer sees: progress on their ticket, not internal triage. */
+const CUSTOMER_EVENTS: ReadonlySet<TicketEventType> = new Set([
+  TicketEventType.CREATED,
+  TicketEventType.STATUS_CHANGED,
+  TicketEventType.ASSIGNEE_CHANGED,
+]);
+
+/**
+ * Teams are internal routing (e.g. "VIP & Enterprise"), so customers don't see
+ * which team has their ticket, nor priority and team changes in its history.
+ * They still see the current priority, who is handling it and its status.
+ */
+function forViewer(actor: AuthUser, ticket: TicketListItem): TicketListItem;
+function forViewer(actor: AuthUser, ticket: TicketDetail): TicketDetail;
+function forViewer(
+  actor: AuthUser,
+  ticket: TicketListItem | TicketDetail,
+): TicketListItem | TicketDetail {
+  if (actor.role !== Role.CUSTOMER) return ticket;
+  if (!('events' in ticket)) return { ...ticket, team: null };
+  return {
+    ...ticket,
+    team: null,
+    events: ticket.events.filter((e) => CUSTOMER_EVENTS.has(e.type)),
+  };
+}
+
 type NewEvent = Pick<
   Prisma.TicketEventCreateManyInput,
   'type' | 'fromValue' | 'toValue'
@@ -108,7 +142,7 @@ export class TicketsService {
       if (input.teamId) await this.lockTeam(tx, actor, input.teamId);
 
       const number = await this.nextTicketNumber(tx, actor.organizationId);
-      return tx.ticket.create({
+      const ticket = await tx.ticket.create({
         data: {
           number,
           subject: input.subject,
@@ -124,6 +158,7 @@ export class TicketsService {
         },
         select: ticketDetailSelect,
       });
+      return forViewer(actor, ticket);
     });
   }
 
@@ -152,8 +187,11 @@ export class TicketsService {
       take: query.limit + 1,
     });
     const hasMore = rows.length > query.limit;
-    const data = hasMore ? rows.slice(0, query.limit) : rows;
-    return { data, nextCursor: hasMore ? data.at(-1)!.id : null };
+    const page = hasMore ? rows.slice(0, query.limit) : rows;
+    return {
+      data: page.map((ticket) => forViewer(actor, ticket)),
+      nextCursor: hasMore ? page.at(-1)!.id : null,
+    };
   }
 
   /** Counts for the dashboard. */
@@ -189,7 +227,7 @@ export class TicketsService {
       select: ticketDetailSelect,
     });
     if (!ticket) throw new NotFoundException('Ticket not found');
-    return ticket;
+    return forViewer(actor, ticket);
   }
 
   async update(actor: AuthUser, id: string, input: UpdateTicketInput) {
@@ -273,10 +311,11 @@ export class TicketsService {
           data: events.map((e) => ({ ...e, ticketId: id, actorId: actor.id })),
         });
       }
-      return tx.ticket.findUniqueOrThrow({
+      const ticket = await tx.ticket.findUniqueOrThrow({
         where: { id },
         select: ticketDetailSelect,
       });
+      return forViewer(actor, ticket);
     });
   }
 
