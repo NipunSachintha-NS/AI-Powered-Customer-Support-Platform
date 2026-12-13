@@ -181,7 +181,7 @@ describe('Knowledge base articles (e2e)', () => {
       ]);
       expect(first.body.data[0].body).toBeUndefined();
       expect(first.body.data[0].excerpt).toBe(
-        'Reset Go to Settings and click Reset password.',
+        'Reset. Go to Settings and click Reset password.',
       );
 
       const second = await get(

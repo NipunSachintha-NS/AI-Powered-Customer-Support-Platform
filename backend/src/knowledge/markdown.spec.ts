@@ -38,8 +38,21 @@ describe('toPlainText', () => {
 });
 
 describe('excerpt', () => {
-  it('returns short text unchanged, on one line', () => {
-    expect(excerpt('# Title\n\nShort body.')).toBe('Title Short body.');
+  it('returns short text on one line, ending headings and list items', () => {
+    expect(excerpt('# Title\n\nShort body.')).toBe('Title. Short body.');
+    expect(excerpt('## Shipping\n\nWe ship:\n\n- fast\n- free?')).toBe(
+      'Shipping. We ship: fast. free?',
+    );
+  });
+
+  it('joins wrapped lines and code without adding full stops', () => {
+    expect(excerpt('We refund within\n14 days.')).toBe(
+      'We refund within 14 days.',
+    );
+    expect(excerpt('Run:\n\n```sh\n# install\nnpm i\n```')).toBe(
+      'Run: # install npm i',
+    );
+    expect(excerpt('Intro.\n\n- - -\n\nMore.')).toBe('Intro. More.');
   });
 
   it('cuts long text at a word boundary with an ellipsis', () => {
