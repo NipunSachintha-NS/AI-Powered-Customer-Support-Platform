@@ -37,7 +37,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <TooltipProvider>{children}</TooltipProvider>
           </AuthProvider>
         </QueryProvider>
-        <Toaster richColors position="top-right" />
+        <Toaster richColors position="top-right" offset={{ top: 64, right: 16 }} />
       </body>
     </html>
   )

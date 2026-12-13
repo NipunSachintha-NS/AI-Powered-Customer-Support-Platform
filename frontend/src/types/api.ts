@@ -213,3 +213,28 @@ export interface AuditLogEntry {
   userAgent: string | null
   createdAt: string
 }
+
+export type NotificationType =
+  | "TICKET_ASSIGNED"
+  | "TICKET_ROUTED"
+  | "TICKET_REPLY"
+  | "TICKET_NOTE"
+  | "TICKET_STATUS_CHANGED"
+
+/** A notification, with what it showed when it was sent. */
+export interface AppNotification {
+  id: string
+  type: NotificationType
+  ticketId: string
+  data: {
+    ticketNumber: number
+    subject: string
+    /** null: ResolveAI (AI triage) */
+    actorName: string | null
+    excerpt?: string
+    status?: TicketStatus
+    teamName?: string
+  }
+  readAt: string | null
+  createdAt: string
+}

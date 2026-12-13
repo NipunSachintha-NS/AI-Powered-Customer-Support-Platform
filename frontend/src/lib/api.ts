@@ -1,6 +1,6 @@
 import type { AuthResponse } from "@/types/auth"
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api"
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api"
 
 /** Error thrown for any non-2xx API response, carrying the server's message. */
 export class ApiError extends Error {
@@ -37,6 +37,9 @@ function hasSessionHint(): boolean {
     return false
   }
 }
+
+/** The current access token, for the WebSocket handshake. */
+export const getAccessToken = () => accessToken
 
 export function setAccessToken(token: string | null) {
   accessToken = token

@@ -4,8 +4,10 @@ import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClie
 import { toast } from "sonner"
 import { api, ApiError } from "@/lib/api"
 import { toQuery } from "@/lib/format"
+import { fallbackPolling } from "@/lib/realtime-status"
 import type { Role } from "@/types/auth"
 import type {
+  AppNotification,
   Article,
   ArticleListItem,
   AuditAction,
@@ -46,6 +48,9 @@ export const queryKeys = {
   knowledgeSearch: (q: string, limit: number, match: KeywordMatch) =>
     ["knowledge-search", q, limit, match] as const,
   auditLogs: (filters: AuditFilters) => ["audit-logs", filters] as const,
+  notifications: ["notifications"] as const,
+  notificationList: ["notifications", "list"] as const,
+  unreadCount: ["notifications", "unread-count"] as const,
 }
 
 export interface TicketFilters {
@@ -70,17 +75,12 @@ export function useTicketList(filters: TicketFilters) {
   })
 }
 
-/**
- * Open ticket pages poll every 15 s so new replies show up without a reload.
- * (Phase 4 replaces this with WebSocket notifications.)
- */
-const LIVE_INTERVAL = 15_000
 
 export function useTicket(id: string) {
   return useQuery({
     queryKey: queryKeys.ticket(id),
     queryFn: () => api<Ticket>(`/tickets/${id}`),
-    refetchInterval: LIVE_INTERVAL,
+    refetchInterval: fallbackPolling,
   })
 }
 
@@ -89,7 +89,7 @@ export function useTicketMessages(id: string) {
   return useQuery({
     queryKey: queryKeys.ticketMessages(id),
     queryFn: () => fetchAll<TicketMessage>(`/tickets/${id}/messages`, {}),
-    refetchInterval: LIVE_INTERVAL,
+    refetchInterval: fallbackPolling,
   })
 }
 
@@ -182,6 +182,35 @@ export function useStaff(enabled = true) {
       return groups.flat().sort((a, b) => a.firstName.localeCompare(b.firstName))
     },
     enabled,
+  })
+}
+
+/** The latest notifications, for the bell. New ones arrive over the WebSocket. */
+export function useNotifications(enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.notificationList,
+    queryFn: () => api<Page<AppNotification>>("/notifications?limit=20"),
+    enabled,
+  })
+}
+
+export function useUnreadCount() {
+  return useQuery({
+    queryKey: queryKeys.unreadCount,
+    queryFn: () => api<{ count: number }>("/notifications/unread-count"),
+    refetchInterval: fallbackPolling,
+  })
+}
+
+/** Marks some ({ ids }), one ticket's ({ ticketId }) or all ({}) notifications read. */
+export function useMarkNotificationsRead() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { ids?: string[]; ticketId?: string }) =>
+      api<{ count: number }>("/notifications/read", { method: "POST", body }),
+    onSuccess: ({ count }) => {
+      if (count > 0) void queryClient.invalidateQueries({ queryKey: queryKeys.notifications })
+    },
   })
 }
 
