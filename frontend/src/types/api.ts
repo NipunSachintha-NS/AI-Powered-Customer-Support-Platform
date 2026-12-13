@@ -14,6 +14,10 @@ export type TicketEventType =
   | "PRIORITY_CHANGED"
   | "ASSIGNEE_CHANGED"
   | "TEAM_CHANGED"
+  | "CATEGORY_CHANGED"
+  /** AI triage ran; the actor is null */
+  | "TRIAGED"
+export type TicketCategory = "BILLING" | "ACCOUNT" | "TECHNICAL" | "SHIPPING" | "FEEDBACK" | "OTHER"
 
 /** How other people appear on a ticket. */
 export interface Person {
@@ -29,6 +33,8 @@ export interface TicketListItem {
   subject: string
   status: TicketStatus
   priority: TicketPriority
+  /** Staff only: null for customers, and until triage or staff set it */
+  category: TicketCategory | null
   createdAt: string
   updatedAt: string
   customer: { id: string; firstName: string; lastName: string; email: string }
@@ -50,7 +56,22 @@ export interface Ticket extends TicketListItem {
   firstResponseAt: string | null
   resolvedAt: string | null
   closedAt: string | null
+  /** Staff only */
+  triage: TicketTriage | null
   events: TicketEvent[]
+}
+
+/** What AI triage suggested for a new ticket. "applied": it filled a field nobody had set. */
+export interface TicketTriage {
+  category: TicketCategory
+  priority: TicketPriority
+  team: { id: string; name: string } | null
+  summary: string
+  reason: string
+  appliedCategory: boolean
+  appliedPriority: boolean
+  appliedTeam: boolean
+  createdAt: string
 }
 
 export interface TicketMessage {

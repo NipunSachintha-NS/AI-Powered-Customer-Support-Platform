@@ -15,6 +15,7 @@ import type {
   Team,
   TeamDetail,
   Ticket,
+  TicketCategory,
   TicketListItem,
   TicketMessage,
   TicketPriority,
@@ -48,6 +49,8 @@ export interface TicketFilters {
   /** Comma-separated statuses, e.g. "OPEN,IN_PROGRESS". */
   status?: string
   priority?: TicketPriority
+  /** A category, or "none" for uncategorized tickets */
+  category?: string
   /** A user id, "me" or "none". */
   assigneeId?: string
   teamId?: string
@@ -91,6 +94,7 @@ export interface TicketPatch {
   subject?: string
   status?: TicketStatus
   priority?: TicketPriority
+  category?: TicketCategory | null
   assigneeId?: string | null
   teamId?: string | null
 }

@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useDebouncedValue } from "@/hooks/use-debounced-value"
-import { fullName, isManager, isStaff, priorityLabels, timeAgo } from "@/lib/format"
+import { categoryLabels, fullName, isManager, isStaff, priorityLabels, timeAgo } from "@/lib/format"
 import { useTicketList, type TicketFilters } from "@/lib/queries"
 import type { TicketPriority } from "@/types/api"
 import { PriorityBadge, StatusBadge } from "./ticket-badges"
@@ -40,6 +40,7 @@ type View = keyof typeof views
 
 const assigneeItems = { all: "Anyone", me: "Assigned to me", none: "Unassigned" }
 const priorityItems = { all: "Any priority", ...priorityLabels }
+const categoryItems = { all: "Any category", ...categoryLabels, none: "Not categorized" }
 
 export function TicketList() {
   const { user } = useAuth()
@@ -52,6 +53,7 @@ export function TicketList() {
   const view: View = viewParam && viewParam in views ? (viewParam as View) : "active"
   const assignee = searchParams.get("assignee") ?? "all"
   const priority = searchParams.get("priority") ?? "all"
+  const category = searchParams.get("category") ?? "all"
 
   const [search, setSearch] = useState(searchParams.get("q") ?? "")
   const debouncedSearch = useDebouncedValue(search.trim())
@@ -77,6 +79,7 @@ export function TicketList() {
     status: views[view].status,
     assigneeId: assignee === "all" ? undefined : assignee,
     priority: priority === "all" ? undefined : (priority as TicketPriority),
+    category: category === "all" ? undefined : category,
     search: debouncedSearch || undefined,
   }
   const { data, error, isPending, fetchNextPage, hasNextPage, isFetchingNextPage } =
@@ -86,7 +89,8 @@ export function TicketList() {
   const staff = isStaff(user.role)
   const canCreate = user.role === "CUSTOMER" || isManager(user.role)
   const tickets = data?.pages.flatMap((page) => page.data) ?? []
-  const filtered = view !== "active" || assignee !== "all" || priority !== "all" || !!debouncedSearch
+  const filtered =
+    view !== "active" || assignee !== "all" || priority !== "all" || category !== "all" || !!debouncedSearch
 
   return (
     <div className="flex flex-col gap-6">
@@ -166,6 +170,24 @@ export function TicketList() {
               ))}
             </SelectContent>
           </Select>
+          {staff && (
+            <Select
+              items={categoryItems}
+              value={category}
+              onValueChange={(value) => setParam("category", value === "all" ? null : value)}
+            >
+              <SelectTrigger className="sm:w-44" aria-label="Category">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {Object.entries(categoryItems).map(([value, label]) => (
+                  <SelectItem key={value} value={value}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
         </div>
       </div>
 
@@ -209,6 +231,7 @@ export function TicketList() {
                         <span className="text-muted-foreground truncate text-xs">
                           #{ticket.number} ·{" "}
                           {staff ? fullName(ticket.customer) : `opened ${timeAgo(ticket.createdAt)}`}
+                          {ticket.category && ` · ${categoryLabels[ticket.category]}`}
                           {ticket.team && ` · ${ticket.team.name}`}
                         </span>
                       </div>

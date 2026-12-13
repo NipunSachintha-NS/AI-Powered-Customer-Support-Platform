@@ -14,6 +14,7 @@ import { TicketActivity } from "./ticket-activity"
 import { TicketConversation } from "./ticket-conversation"
 import { CustomerTicketProperties, StaffTicketProperties } from "./ticket-properties"
 import { ReplyBox } from "./reply-box"
+import { TicketTriageCard } from "./ticket-triage-card"
 
 export function TicketDetail({ id }: { id: string }) {
   const { user } = useAuth()
@@ -76,6 +77,7 @@ export function TicketDetail({ id }: { id: string }) {
           <ReplyBox ticket={data} staff={staff} />
         </div>
         <aside className="flex flex-col gap-4">
+          {staff && data.triage && <TicketTriageCard ticket={data} triage={data.triage} />}
           {staff ? <StaffTicketProperties ticket={data} /> : <CustomerTicketProperties ticket={data} />}
           <TicketActivity events={data.events} />
         </aside>

@@ -1,5 +1,5 @@
-import { fullName, priorityLabels, statusLabels } from "@/lib/format"
-import type { TicketEvent, TicketPriority, TicketStatus } from "@/types/api"
+import { categoryLabels, fullName, priorityLabels, statusLabels } from "@/lib/format"
+import type { TicketCategory, TicketEvent, TicketPriority, TicketStatus } from "@/types/api"
 
 /** Same rules as the API (backend/src/tickets/ticket-status.ts), used to offer only valid moves. */
 export const statusTransitions: Record<TicketStatus, TicketStatus[]> = {
@@ -12,6 +12,7 @@ export const statusTransitions: Record<TicketStatus, TicketStatus[]> = {
 
 const status = (value: string | null) => (value ? statusLabels[value as TicketStatus] : "none")
 const priority = (value: string | null) => (value ? priorityLabels[value as TicketPriority] : "none")
+const category = (value: string | null) => (value ? categoryLabels[value as TicketCategory] : "none")
 
 /** "changed status from Open to Resolved", for the activity list. */
 export function describeEvent(event: TicketEvent): string {
@@ -29,7 +30,12 @@ export function describeEvent(event: TicketEvent): string {
     case "TEAM_CHANGED":
       if (!to) return `removed the ticket from ${from}`
       return from ? `moved the ticket from ${from} to ${to}` : `moved the ticket to ${to}`
+    case "CATEGORY_CHANGED":
+      return `changed category from ${category(from)} to ${category(to)}`
+    case "TRIAGED":
+      return "triaged the ticket"
   }
 }
 
-export const actorName = (event: TicketEvent) => (event.actor ? fullName(event.actor) : "Someone")
+export const actorName = (event: TicketEvent) =>
+  event.type === "TRIAGED" ? "ResolveAI" : event.actor ? fullName(event.actor) : "Someone"

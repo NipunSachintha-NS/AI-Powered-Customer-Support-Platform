@@ -1,5 +1,5 @@
 import type { Role } from "@/types/auth"
-import type { TicketPriority, TicketStatus } from "@/types/api"
+import type { TicketCategory, TicketPriority, TicketStatus } from "@/types/api"
 
 export const statusLabels: Record<TicketStatus, string> = {
   OPEN: "Open",
@@ -14,6 +14,15 @@ export const priorityLabels: Record<TicketPriority, string> = {
   MEDIUM: "Medium",
   HIGH: "High",
   URGENT: "Urgent",
+}
+
+export const categoryLabels: Record<TicketCategory, string> = {
+  BILLING: "Billing",
+  ACCOUNT: "Account",
+  TECHNICAL: "Technical",
+  SHIPPING: "Shipping",
+  FEEDBACK: "Feedback",
+  OTHER: "Other",
 }
 
 export const roleLabels: Record<Role, string> = {

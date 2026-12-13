@@ -17,13 +17,14 @@ import {
 } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
-import { formatDateTime, fullName, isManager, priorityLabels, statusLabels } from "@/lib/format"
+import { categoryLabels, formatDateTime, fullName, isManager, priorityLabels, statusLabels } from "@/lib/format"
 import { useStaff, useTeams, useUpdateTicket } from "@/lib/queries"
 import { statusTransitions } from "@/lib/tickets"
-import type { Ticket, TicketPriority, TicketStatus } from "@/types/api"
+import type { Ticket, TicketCategory, TicketPriority, TicketStatus } from "@/types/api"
 import { PriorityBadge, StatusBadge } from "./ticket-badges"
 
 const NONE = "none"
+const categoryItems = { [NONE]: "Not categorized", ...categoryLabels }
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -119,6 +120,13 @@ export function StaffTicketProperties({ ticket }: { ticket: Ticket }) {
           value={ticket.priority}
           disabled={busy}
           onChange={(priority) => update.mutate({ priority: priority as TicketPriority })}
+        />
+        <SelectField
+          label="Category"
+          items={categoryItems}
+          value={ticket.category ?? NONE}
+          disabled={busy}
+          onChange={(value) => update.mutate({ category: value === NONE ? null : (value as TicketCategory) })}
         />
         {manager ? (
           <SelectField
