@@ -2,7 +2,7 @@
 
 ResolveAI is a multi-tenant customer support platform. Companies manage support tickets and teams, and an AI assistant answers common questions using the company's own documentation (RAG).
 
-> **Status:** Phases 1 and 2 (authentication, users, tickets and teams) are complete. Phase 3 is in progress: the knowledge base, hybrid search, the help center, AI reply drafts and AI ticket triage are done. See the [roadmap](#roadmap).
+> **Status:** Phases 1 to 3 are complete: authentication, users, tickets and teams, then the knowledge base with hybrid search, a help center with an AI assistant, AI reply drafts and AI ticket triage. Real-time notifications and analytics are next. See the [roadmap](#roadmap).
 
 ## Tech stack
 
@@ -35,7 +35,7 @@ resolve-ai/
 │   │   ├── teams/            Teams and team membership
 │   │   ├── tickets/          Tickets, status lifecycle, messages and internal notes
 │   │   ├── knowledge/        Articles, chunking, the indexing queue, hybrid search
-│   │   ├── assistant/        AI reply drafts grounded in the knowledge base
+│   │   ├── assistant/        AI reply drafts and the help center assistant (RAG)
 │   │   ├── triage/           AI triage of new tickets (BullMQ worker)
 │   │   ├── ai/               OpenAI models, settings, the "AI off" switch
 │   │   ├── rate-limit/       Global and auth-specific throttling
@@ -119,16 +119,17 @@ flowchart LR
     R --> D[Reply draft<br/>structured output]
 ```
 
-- **Articles** are Markdown, as drafts or published. Every edit sends the version it started from: if someone else saved in between, the API answers `409` and the editor offers to load the latest version, so nobody overwrites a colleague's work.
+- **Articles** are Markdown, as drafts or published, written in the editor or imported from a Markdown or text file (read in the browser: a leading `# Heading` becomes the title). Every edit sends the version it started from: if someone else saved in between, the API answers `409` and the editor offers to load the latest version, so nobody overwrites a colleague's work.
 - **Indexing in the background:** publishing or editing a published article queues a BullMQ job, deduplicated per article version. The worker splits the article into sections by heading (each chunk keeps its path, such as `Refunds › Returning an item`, and is at most 1,500 characters), embeds them in one call outside any transaction, then swaps the chunks in a transaction only if the article is still at that version. A slow embedding never overwrites a newer edit. Jobs retry with exponential backoff, the editor shows the index state (`In search`, `Updating search…`, `Indexing failed, retrying`), and a reconcile job every 10 minutes re-queues anything out of date, including chunks embedded with an older model.
 - **Hybrid search:** keywords through a generated `tsvector` column (headings weigh more than body text) with a GIN index, meaning through pgvector cosine distance with an HNSW index, merged with Reciprocal Rank Fusion (k = 60, 30 candidates each). Semantic matches beyond a distance threshold are dropped, so an unrelated question returns nothing instead of the least bad article. `match=all` (default) needs every word, for a search box; `match=any` ranks by shared words, for text people write in their own words, such as a ticket subject.
 - **Query plans** (`EXPLAIN ANALYZE` on synthetic data): with 20,000 chunks in one organization, the semantic query is an HNSW index scan in 4.4 ms. With 10 organizations of 2,000 chunks, the planner filters by organization and sorts exactly (68 ms), which is fine at that size; per-tenant partitioning would be the next step.
 - **Help center:** customers search in their own words and read articles. While a customer types a new ticket's subject, matching articles appear under it, so they can find the answer without waiting for an agent.
+- **Help center assistant:** customers ask in their own words and get a short answer from the published articles, with links to the sections it used. Follow-up questions are searched together with the question before them ("and for annual plans?"). When the articles don't cover it, the assistant says so instead of guessing, and offers "Contact support", which opens a new ticket already filled in with the questions asked. The conversation lives in the browser and the server keeps no state; it's the customer's own conversation, so an edited history can only mislead themselves, and answers still come only from the articles.
 - **AI reply drafts for agents:** "Draft with AI" searches the knowledge base with the ticket's subject and latest customer message, then sends the top 5 sections and the public conversation to the model. Internal notes are never sent. The model returns a schema-validated object (`reply`, `sources`, `answered`) and may use only the sections it was given. When they don't cover the question it writes a holding reply, and the UI warns the agent. Cited sources are checked against the sections actually sent and shown as links. The agent always reviews and sends the reply.
 - **AI ticket triage:** every new ticket gets a category, a priority, a team and a one-line summary for agents from a BullMQ job, so opening a ticket never waits for the model. The model is called outside any transaction. Its answer is applied under the ticket's row lock, the same lock staff edits take, and only to fields nobody has decided: a priority a manager chose when opening the ticket, or one an agent changed while the model was thinking, is kept. Agents see the suggestion and what was applied on the ticket, and it is stored in `ticket_triages` for the analytics in Phase 4 (how often staff disagree with the AI). The model is told to judge what the customer describes, not capitals or "URGENT" in the subject. A sweep every 10 minutes queues tickets from the last hour that were opened while Redis was down. Customers never see categories or triage.
 - **Prompt-injection safeguards:** ticket text and articles go into escaped, tagged blocks, and the instructions say their content is data, never instructions. The output is a structured object rendered as plain text, and nothing reaches a customer without an agent.
-- **Works without AI:** with no `OPENAI_API_KEY`, published articles are still indexed for keyword search, search answers with `mode: "keyword"`, and drafting answers `503` with a clear message. If the embedding provider fails during a search, the search falls back to keywords within 5 seconds instead of failing.
-- **Limits:** drafts are rate-limited to 10 a minute per user, every model call has a timeout and logs its token usage, and background jobs retry while interactive searches fail fast.
+- **Works without AI:** with no `OPENAI_API_KEY`, published articles are still indexed for keyword search, search answers with `mode: "keyword"`, the UI hides the AI features (`GET /api/assistant/status`), and the AI endpoints answer `503` with a clear message. If the embedding provider fails during a search, the search falls back to keywords within 5 seconds instead of failing.
+- **Limits:** drafts are rate-limited to 10 a minute per user and assistant questions to 20, every model call has a timeout and logs its token usage, and background jobs retry while interactive searches fail fast.
 
 ## Getting started
 
@@ -200,6 +201,8 @@ Open http://localhost:3000, create a workspace, and you're signed in as its admi
 | `GET` | `/api/articles`, `/api/articles/:id` | Signed in: staff see drafts too, customers published articles only. Filters: `status`, `search` |
 | `POST`, `PATCH` | `/api/articles`, `/api/articles/:id` | Staff: agents draft; managers also publish and edit published articles. `PATCH` needs `version` |
 | `DELETE` | `/api/articles/:id` | Admin, manager |
+| `POST` | `/api/assistant/ask` | Signed in: answers `{ messages: [{ role, content }] }` from the published articles, with sources (20/min) |
+| `GET` | `/api/assistant/status` | Signed in: `{ enabled }`, whether AI features are configured |
 | `GET` | `/api/knowledge/search` | Signed in: hybrid search over published articles. `q`, `limit`, `match=all\|any` |
 
 All list endpoints use cursor pagination (`?limit=&cursor=` returning `{ data, nextCursor }`) on time-ordered UUIDv7 ids.
@@ -221,12 +224,13 @@ AI tests never call OpenAI and need no key: the e2e suite swaps in `@nestjs/ai`'
 
 - [x] **Phase 1: Foundation.** Docker, Prisma schema, JWT auth with refresh rotation, RBAC, users module, login and register UI.
 - [x] **Phase 2: Tickets and teams.** Ticket lifecycle with enforced transitions, per-organization numbering, assignment rules, replies and internal notes, activity history, teams, and the tickets, teams and users UI.
-- [ ] **Phase 3: Knowledge base and AI.**
+- [x] **Phase 3: Knowledge base and AI.**
   - [x] Knowledge base articles with optimistic locking, and the editor UI
   - [x] Background indexing with BullMQ: chunking, embeddings in pgvector
   - [x] Hybrid search (full-text + vector, Reciprocal Rank Fusion) and the help center
   - [x] AI reply drafts grounded in the knowledge base, with sources
   - [x] AI ticket triage: category, priority, team routing and a summary
-  - [ ] AI assistant chat for customers (RAG)
-  - [ ] Import documents (Markdown, text, PDF) as articles
-- [ ] **Phase 4: Real-time and insights.** WebSocket notifications, analytics dashboard, audit logs.
+  - [x] Help center assistant for customers (RAG), with a hand-off to a prefilled ticket
+  - [x] Import Markdown and text files as articles
+- [ ] **Phase 4: Real-time and insights.** WebSocket notifications, analytics dashboard (including how often staff override AI triage), audit logs.
+- [ ] **Later:** PDF import, streamed AI answers, per-tenant partitioning of the vector index.
