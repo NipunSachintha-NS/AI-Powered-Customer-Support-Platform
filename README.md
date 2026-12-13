@@ -2,7 +2,7 @@
 
 ResolveAI is a multi-tenant customer support platform. Companies manage support tickets and teams, and an AI assistant answers common questions using the company's own documentation (RAG).
 
-> **Status:** Phases 1 and 2 (authentication, users, tickets and teams) are complete. Phase 3 is in progress: the knowledge base, hybrid search, the help center and AI reply drafts are done. See the [roadmap](#roadmap).
+> **Status:** Phases 1 and 2 (authentication, users, tickets and teams) are complete. Phase 3 is in progress: the knowledge base, hybrid search, the help center, AI reply drafts and AI ticket triage are done. See the [roadmap](#roadmap).
 
 ## Tech stack
 
@@ -11,7 +11,7 @@ ResolveAI is a multi-tenant customer support platform. Companies manage support 
 | Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, shadcn/ui |
 | Backend | NestJS 12 (ESM), TypeScript, Zod validation |
 | Database | PostgreSQL 17 + pgvector, Prisma 7 ORM |
-| Cache / queues | Redis, BullMQ (article indexing jobs) |
+| Cache / queues | Redis, BullMQ (article indexing and ticket triage jobs) |
 | Auth | JWT access tokens + rotating refresh tokens, Argon2id |
 | AI | OpenAI through `@nestjs/ai`: `text-embedding-3-small` embeddings, `gpt-5.4-mini` for drafts |
 | Testing | Vitest + Supertest (e2e against a real Postgres test database) |
@@ -36,6 +36,7 @@ resolve-ai/
 │   │   ├── tickets/          Tickets, status lifecycle, messages and internal notes
 │   │   ├── knowledge/        Articles, chunking, the indexing queue, hybrid search
 │   │   ├── assistant/        AI reply drafts grounded in the knowledge base
+│   │   ├── triage/           AI triage of new tickets (BullMQ worker)
 │   │   ├── ai/               OpenAI models, settings, the "AI off" switch
 │   │   ├── rate-limit/       Global and auth-specific throttling
 │   │   ├── prisma/           Shared PrismaService
@@ -124,6 +125,7 @@ flowchart LR
 - **Query plans** (`EXPLAIN ANALYZE` on synthetic data): with 20,000 chunks in one organization, the semantic query is an HNSW index scan in 4.4 ms. With 10 organizations of 2,000 chunks, the planner filters by organization and sorts exactly (68 ms), which is fine at that size; per-tenant partitioning would be the next step.
 - **Help center:** customers search in their own words and read articles. While a customer types a new ticket's subject, matching articles appear under it, so they can find the answer without waiting for an agent.
 - **AI reply drafts for agents:** "Draft with AI" searches the knowledge base with the ticket's subject and latest customer message, then sends the top 5 sections and the public conversation to the model. Internal notes are never sent. The model returns a schema-validated object (`reply`, `sources`, `answered`) and may use only the sections it was given. When they don't cover the question it writes a holding reply, and the UI warns the agent. Cited sources are checked against the sections actually sent and shown as links. The agent always reviews and sends the reply.
+- **AI ticket triage:** every new ticket gets a category, a priority, a team and a one-line summary for agents from a BullMQ job, so opening a ticket never waits for the model. The model is called outside any transaction. Its answer is applied under the ticket's row lock, the same lock staff edits take, and only to fields nobody has decided: a priority a manager chose when opening the ticket, or one an agent changed while the model was thinking, is kept. Agents see the suggestion and what was applied on the ticket, and it is stored in `ticket_triages` for the analytics in Phase 4 (how often staff disagree with the AI). The model is told to judge what the customer describes, not capitals or "URGENT" in the subject. A sweep every 10 minutes queues tickets from the last hour that were opened while Redis was down. Customers never see categories or triage.
 - **Prompt-injection safeguards:** ticket text and articles go into escaped, tagged blocks, and the instructions say their content is data, never instructions. The output is a structured object rendered as plain text, and nothing reaches a customer without an agent.
 - **Works without AI:** with no `OPENAI_API_KEY`, published articles are still indexed for keyword search, search answers with `mode: "keyword"`, and drafting answers `503` with a clear message. If the embedding provider fails during a search, the search falls back to keywords within 5 seconds instead of failing.
 - **Limits:** drafts are rate-limited to 10 a minute per user, every model call has a timeout and logs its token usage, and background jobs retry while interactive searches fail fast.
@@ -188,10 +190,10 @@ Open http://localhost:3000, create a workspace, and you're signed in as its admi
 | `PATCH`, `DELETE` | `/api/teams/:id` | Admin, manager |
 | `PUT`, `DELETE` | `/api/teams/:id/members/:userId` | Admin, manager (only staff can join a team) |
 | `POST` | `/api/tickets` | Customers (for themselves), staff (for a customer) |
-| `GET` | `/api/tickets` | Signed in: staff see all tickets, customers their own. Filters: `status` (comma list), `priority`, `assigneeId` (`me`, `none` or an id), `teamId`, `search` (subject or `#number`) |
+| `GET` | `/api/tickets` | Signed in: staff see all tickets, customers their own. Filters: `status` (comma list), `priority`, `category` (or `none`), `assigneeId` (`me`, `none` or an id), `teamId`, `search` (subject or `#number`) |
 | `GET` | `/api/tickets/summary` | Signed in: counts by status, assigned to me, unassigned |
-| `GET` | `/api/tickets/:id` | Ticket with its activity history |
-| `PATCH` | `/api/tickets/:id` | Staff: status, priority, assignee, team, subject. Customers: close only |
+| `GET` | `/api/tickets/:id` | Ticket with its activity history, and its AI triage for staff |
+| `PATCH` | `/api/tickets/:id` | Staff: status, priority, category, assignee, team, subject. Customers: close only |
 | `GET` | `/api/tickets/:id/messages` | Conversation (internal notes hidden from customers) |
 | `POST` | `/api/tickets/:id/messages` | Reply; staff can add `isInternal: true` notes |
 | `POST` | `/api/tickets/:id/reply-suggestion` | Staff: an AI reply draft with its sources (10/min) |
@@ -224,7 +226,7 @@ AI tests never call OpenAI and need no key: the e2e suite swaps in `@nestjs/ai`'
   - [x] Background indexing with BullMQ: chunking, embeddings in pgvector
   - [x] Hybrid search (full-text + vector, Reciprocal Rank Fusion) and the help center
   - [x] AI reply drafts grounded in the knowledge base, with sources
-  - [ ] Ticket classification and priority detection
+  - [x] AI ticket triage: category, priority, team routing and a summary
   - [ ] AI assistant chat for customers (RAG)
   - [ ] Import documents (Markdown, text, PDF) as articles
 - [ ] **Phase 4: Real-time and insights.** WebSocket notifications, analytics dashboard, audit logs.
