@@ -28,9 +28,10 @@ model Organization {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  users   User[]
-  teams   Team[]
-  tickets Ticket[]
+  users    User[]
+  teams    Team[]
+  tickets  Ticket[]
+  articles Article[]
 
   @@map("organizations")
 }
@@ -54,6 +55,7 @@ model User {
   assignedTickets  Ticket[]        @relation("TicketAssignee")
   ticketEvents     TicketEvent[]
   ticketMessages   TicketMessage[]
+  articles         Article[]
 
   @@index([organizationId, role])
   @@map("users")
@@ -212,4 +214,36 @@ model TicketMessage {
   @@index([ticketId, id])
   @@index([authorId])
   @@map("ticket_messages")
+}
+
+enum ArticleStatus {
+  DRAFT // staff only: being written or reviewed
+  PUBLISHED // in the help center, search and AI answers
+}
+
+/// A knowledge base article, written in Markdown. Published articles are what
+/// customers read in the help center and what AI answers are grounded in.
+model Article {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  title          String
+  /// Markdown
+  body           String
+  status         ArticleStatus @default(DRAFT)
+  /// Bumped on every edit. Edits send the version they started from, so two
+  /// people editing at once can't silently overwrite each other.
+  version        Int           @default(1)
+  authorId       String?       @map("author_id") @db.Uuid
+  publishedAt    DateTime?     @map("published_at") @db.Timestamptz(3)
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// Articles outlive their author.
+  author       User?        @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, status, id])
+  @@index([organizationId, id])
+  @@index([authorId])
+  @@map("articles")
 }
