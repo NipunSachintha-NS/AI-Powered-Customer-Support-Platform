@@ -67,11 +67,14 @@ export class KnowledgeQueue {
     }
   }
 
-  /** Runs reconcile now and then every 10 minutes (one schedule, any number of instances). */
+  /**
+   * Runs reconcile now and then every 10 minutes (one schedule, any number of
+   * instances). BullMQ starts an `every` schedule with one run right away.
+   */
   async scheduleReconcile(): Promise<void> {
     await this.queue.upsertJobScheduler(
       'reconcile-knowledge',
-      { every: 10 * 60_000, immediately: true },
+      { every: 10 * 60_000 },
       { name: KnowledgeJob.Reconcile },
     );
   }
