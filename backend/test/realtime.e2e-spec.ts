@@ -120,6 +120,19 @@ describe('Realtime events (e2e)', () => {
       const expired = await signToken(customer.id, -10);
       expect(await refused(expired)).toBe('unauthorized');
     });
+
+    it('answers unavailable, not unauthorized, when the check itself fails', async () => {
+      // "unauthorized" sends the client to refresh its session: an outage
+      // must not, or every tab would rotate refresh tokens in a loop
+      const lookup = vi
+        .spyOn(prisma().user, 'findUnique')
+        .mockRejectedValueOnce(new Error('Timed out fetching a connection'));
+      try {
+        expect(await refused(customer.token)).toBe('unavailable');
+      } finally {
+        lookup.mockRestore();
+      }
+    });
   });
 
   describe('events', () => {

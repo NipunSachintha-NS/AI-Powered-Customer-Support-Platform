@@ -17,6 +17,21 @@ const SOCKET_PATH = `${apiUrl.pathname.replace(/\/$/, "")}/socket.io`
 
 /** Lists and counts change often in a busy team: refetch them at most once a second. */
 const LIST_REFRESH_MS = 1000
+/** Reconnecting after the server refused or closed the socket: 1s, 2s, 4s... up to 30s, with jitter. */
+const RETRY_BASE_MS = 1000
+const RETRY_MAX_MS = 30_000
+
+/** Whether the access token is still good for a while (its exp claim, read without verifying). */
+function tokenIsFresh(token: string | null, marginMs = 10_000): boolean {
+  const payload = token?.split(".")[1]
+  if (!payload) return false
+  try {
+    const { exp } = JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/"))) as { exp?: number }
+    return typeof exp === "number" && exp * 1000 - marginMs > Date.now()
+  } catch {
+    return false
+  }
+}
 
 /**
  * Keeps a WebSocket open while signed in. Events are hints to refetch: the
@@ -24,8 +39,10 @@ const LIST_REFRESH_MS = 1000
  * to catch up on what was missed.
  *
  * The access token goes in the handshake. When the server refuses it or ends
- * the connection (token expired, role changed), the session is refreshed and
- * the socket reconnects with the new token.
+ * the connection (token expired, role changed), the socket reconnects after a
+ * growing, jittered delay: with a refreshed token if it was refused or has
+ * expired, else with the same one. A role change closes every tab's socket at
+ * once, and tabs that all refreshed together would race to rotate the cookie.
  */
 export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient()
@@ -41,6 +58,8 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       auth: (send) => send({ token: getAccessToken() }),
     })
     let listTimer: ReturnType<typeof setTimeout> | undefined
+    let retryTimer: ReturnType<typeof setTimeout> | undefined
+    let attempt = 0
     let stopped = false
 
     const refreshLists = () => {
@@ -52,13 +71,26 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       }, LIST_REFRESH_MS)
     }
 
-    /** New token, then try again. Gives up if the session is gone (signed out). */
-    const reconnectWithFreshToken = async () => {
-      const session = await refreshSession()
-      if (session && !stopped) socket.connect()
+    /**
+     * Socket.IO doesn't retry a connection the server refused or closed, so
+     * this does, backing off. Gives up if the session is gone (signed out).
+     */
+    const reconnect = (refused: boolean) => {
+      if (stopped || retryTimer) return
+      const delay = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** attempt) * (0.5 + Math.random() / 2)
+      attempt += 1
+      retryTimer = setTimeout(async () => {
+        retryTimer = undefined
+        if (refused || !tokenIsFresh(getAccessToken())) {
+          const session = await refreshSession()
+          if (!session) return
+        }
+        if (!stopped) socket.connect()
+      }, delay)
     }
 
     socket.on("connect", () => {
+      attempt = 0
       realtimeStatus.set(true)
       // Catch up on anything that happened while disconnected
       void queryClient.invalidateQueries({ queryKey: queryKeys.tickets })
@@ -69,15 +101,15 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       realtimeStatus.set(false)
       // Polling takes over until the socket is back
       void queryClient.invalidateQueries({ queryKey: queryKeys.tickets })
-      // The server closed it on purpose (expired token, access changed):
-      // socket.io won't retry on its own
-      if (reason === "io server disconnect") void reconnectWithFreshToken()
+      // The server closed it on purpose (expired token, access changed)
+      if (reason === "io server disconnect") reconnect(false)
     })
 
     socket.on("connect_error", (error) => {
       realtimeStatus.set(false)
-      // Refused: the token has expired. Other errors retry by themselves
-      if (error.message === "unauthorized") void reconnectWithFreshToken()
+      // Network errors retry by themselves (socket.active). The server's own
+      // answers don't: "unauthorized" (refresh first) or "unavailable"
+      if (!socket.active) reconnect(error.message === "unauthorized")
     })
 
     socket.on("ticket.changed", ({ ticketId }: { ticketId: string }) => {
@@ -109,6 +141,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     return () => {
       stopped = true
       clearTimeout(listTimer)
+      clearTimeout(retryTimer)
       socket.removeAllListeners()
       socket.disconnect()
       realtimeStatus.set(false)

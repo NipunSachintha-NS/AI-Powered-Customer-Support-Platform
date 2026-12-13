@@ -35,6 +35,11 @@ type RealtimeSocket = Socket<
 
 /** What a refused client sees in connect_error: refresh the token and retry. */
 export const UNAUTHORIZED = 'unauthorized';
+/** The check itself failed (database down...): retry later, same token. */
+export const UNAVAILABLE = 'unavailable';
+
+/** A bad, expired or missing token, or an inactive account. */
+class Refused extends Error {}
 
 /**
  * Pushes notifications and "this ticket changed" hints to signed-in users.
@@ -63,7 +68,13 @@ export class RealtimeGateway
     server.use((socket, next) => {
       this.authenticate(socket).then(
         () => next(),
-        () => next(new Error(UNAUTHORIZED)),
+        (error: unknown) => {
+          // Only a refusal sends the client to refresh its session: doing
+          // that for an outage would rotate refresh tokens in a loop
+          if (error instanceof Refused) return next(new Error(UNAUTHORIZED));
+          this.logger.error('Socket authentication failed', error);
+          next(new Error(UNAVAILABLE));
+        },
       );
     });
   }
@@ -72,14 +83,18 @@ export class RealtimeGateway
   private async authenticate(socket: RealtimeSocket): Promise<void> {
     const token: unknown = socket.handshake.auth['token'];
     if (typeof token !== 'string' || token.length === 0) {
-      throw new Error('Missing token');
+      throw new Refused('Missing token');
     }
-    const { userId, expiresAt } = await this.tokens.verifyAccessToken(token);
+    const { userId, expiresAt } = await this.tokens
+      .verifyAccessToken(token)
+      .catch(() => {
+        throw new Refused('Invalid token');
+      });
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: authUserSelect,
     });
-    if (!user?.isActive) throw new Error('Account is not active');
+    if (!user?.isActive) throw new Refused('Account is not active');
 
     const { isActive: _isActive, ...authUser } = user;
     socket.data.user = authUser;
