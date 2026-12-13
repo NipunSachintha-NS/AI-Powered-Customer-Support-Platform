@@ -47,6 +47,16 @@ export class TokenService {
     return this.config.get('JWT_ACCESS_TTL_SECONDS', { infer: true });
   }
 
+  /** Checks signature, issuer, audience and expiry. Throws if any is wrong. */
+  async verifyAccessToken(
+    token: string,
+  ): Promise<{ userId: string; expiresAt: number }> {
+    const payload = await this.jwt.verifyAsync<JwtPayload & { exp: number }>(
+      token,
+    );
+    return { userId: payload.sub, expiresAt: payload.exp * 1000 };
+  }
+
   signAccessToken(userId: string): Promise<string> {
     const payload: JwtPayload = { sub: userId };
     return this.jwt.signAsync(payload);

@@ -19,6 +19,7 @@ import type { AuthUser } from '../auth/auth.types.js';
 import { PasswordService } from '../auth/password.service.js';
 import { TokenService } from '../auth/token.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { RealtimeService } from '../realtime/realtime.service.js';
 import type {
   ChangePasswordInput,
   CreateUserInput,
@@ -61,6 +62,7 @@ export class UsersService {
     private readonly passwords: PasswordService,
     private readonly tokens: TokenService,
     private readonly audit: AuditService,
+    private readonly realtime: RealtimeService,
   ) {}
 
   /** Cursor pagination: UUIDv7 ids are time-ordered, so `id > cursor` is stable. */
@@ -169,7 +171,7 @@ export class UsersService {
     const changesAccess =
       input.role !== undefined || input.isActive !== undefined;
 
-    return this.prisma.$transaction(async (tx) => {
+    const updated = await this.prisma.$transaction(async (tx) => {
       if (changesAccess) {
         await tx.$queryRaw`
             SELECT id FROM users
@@ -209,9 +211,11 @@ export class UsersService {
         );
       }
 
-      // Customers can't be in teams, so a demotion leaves them all
+      // Customers can't be in teams, so a demotion leaves them all. Their
+      // notifications go too: they may quote internal notes.
       if (input.role === Role.CUSTOMER) {
         await tx.teamMember.deleteMany({ where: { userId: id } });
+        await tx.notification.deleteMany({ where: { userId: id } });
       }
 
       // A deactivated user is signed out everywhere immediately
@@ -231,6 +235,11 @@ export class UsersService {
       );
       return updated;
     });
+
+    // Open sockets were authorized for the old role or an active account:
+    // close them, and the client reconnects under the new rules (or can't)
+    if (changesAccess) this.realtime.disconnectUser(id);
+    return updated;
   }
 
   /** One audit entry per kind of change, so each can be filtered on. */

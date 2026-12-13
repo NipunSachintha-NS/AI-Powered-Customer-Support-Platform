@@ -13,6 +13,11 @@ import {
 } from '../generated/prisma/client.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { isManager, STAFF_ROLES } from '../common/roles.js';
+import type { NotificationDto } from '../notifications/notification.dto.js';
+import {
+  type TicketInfo,
+  TicketNotifier,
+} from '../notifications/ticket-notifier.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { TriageQueue } from '../triage/triage-queue.js';
 import { lockTicketRow, ticketScope } from './ticket-access.js';
@@ -129,11 +134,26 @@ type NewEvent = Pick<
 const fullName = (user: { firstName: string; lastName: string } | null) =>
   user ? `${user.firstName} ${user.lastName}` : null;
 
+/** Who the ticket concerns, for notifications. Read before forViewer() hides the team. */
+const toTicketInfo = (
+  organizationId: string,
+  ticket: TicketDetail,
+): TicketInfo => ({
+  id: ticket.id,
+  number: ticket.number,
+  subject: ticket.subject,
+  organizationId,
+  customerId: ticket.customer.id,
+  assigneeId: ticket.assignee?.id ?? null,
+  teamId: ticket.team?.id ?? null,
+});
+
 @Injectable()
 export class TicketsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly triage: TriageQueue,
+    private readonly notifier: TicketNotifier,
   ) {}
 
   async create(actor: AuthUser, input: CreateTicketInput) {
@@ -154,35 +174,45 @@ export class TicketsService {
     }
     if (input.assigneeId) this.assertCanAssign(actor, null, input.assigneeId);
 
-    const ticket = await this.prisma.$transaction(async (tx) => {
-      // Customers open tickets for themselves; staff open them for a customer
-      const customerId = input.customerId ?? actor.id;
-      if (!isCustomer) await this.lockCustomer(tx, actor, customerId);
-      if (input.assigneeId) {
-        await this.lockAssignee(tx, actor, input.assigneeId);
-      }
-      if (input.teamId) await this.lockTeam(tx, actor, input.teamId);
+    const { ticket, info, notices } = await this.prisma.$transaction(
+      async (tx) => {
+        // Customers open tickets for themselves; staff open them for a customer
+        const customerId = input.customerId ?? actor.id;
+        if (!isCustomer) await this.lockCustomer(tx, actor, customerId);
+        if (input.assigneeId) {
+          await this.lockAssignee(tx, actor, input.assigneeId);
+        }
+        if (input.teamId) await this.lockTeam(tx, actor, input.teamId);
 
-      const number = await this.nextTicketNumber(tx, actor.organizationId);
-      const ticket = await tx.ticket.create({
-        data: {
-          number,
-          subject: input.subject,
-          description: input.description,
-          priority: input.priority,
-          organizationId: actor.organizationId,
-          customerId,
-          assigneeId: input.assigneeId,
-          teamId: input.teamId,
-          events: {
-            create: { type: TicketEventType.CREATED, actorId: actor.id },
+        const number = await this.nextTicketNumber(tx, actor.organizationId);
+        const ticket = await tx.ticket.create({
+          data: {
+            number,
+            subject: input.subject,
+            description: input.description,
+            priority: input.priority,
+            organizationId: actor.organizationId,
+            customerId,
+            assigneeId: input.assigneeId,
+            teamId: input.teamId,
+            events: {
+              create: { type: TicketEventType.CREATED, actorId: actor.id },
+            },
           },
-        },
-        select: ticketDetailSelect,
-      });
-      return forViewer(actor, ticket);
-    });
-    // After commit, so the job always finds the ticket
+          select: ticketDetailSelect,
+        });
+        const info = toTicketInfo(actor.organizationId, ticket);
+        const notices = [
+          ...(await this.notifier.assigned(tx, actor, info)),
+          ...(ticket.team
+            ? await this.notifier.routed(tx, actor, info, ticket.team.name)
+            : []),
+        ];
+        return { ticket: forViewer(actor, ticket), info, notices };
+      },
+    );
+    // After commit, so the job and the clients always find the ticket
+    this.notifier.publish(info, notices, true);
     await this.triage.triage(ticket.id);
     return ticket;
   }
@@ -265,10 +295,11 @@ export class TicketsService {
       }
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const current = await this.lockTicket(tx, actor, id);
       const data: Prisma.TicketUncheckedUpdateInput = {};
       const events: NewEvent[] = [];
+      let routedTo: string | null = null;
 
       if (input.subject !== undefined && input.subject !== current.subject) {
         data.subject = input.subject;
@@ -331,6 +362,7 @@ export class TicketsService {
           ? await this.lockTeam(tx, actor, input.teamId)
           : null;
         data.teamId = input.teamId;
+        routedTo = next?.name ?? null;
         events.push({
           type: TicketEventType.TEAM_CHANGED,
           fromValue: current.team?.name ?? null,
@@ -350,8 +382,47 @@ export class TicketsService {
         where: { id },
         select: ticketDetailSelect,
       });
-      return forViewer(actor, ticket);
+
+      const info = toTicketInfo(actor.organizationId, ticket);
+      const notices: NotificationDto[] = [];
+      if (data.assigneeId) {
+        notices.push(...(await this.notifier.assigned(tx, actor, info)));
+      }
+      if (routedTo) {
+        notices.push(
+          ...(await this.notifier.routed(tx, actor, info, routedTo)),
+        );
+      }
+      if (data.status) {
+        notices.push(
+          ...(await this.notifier.statusChanged(
+            tx,
+            actor,
+            info,
+            input.status!,
+          )),
+        );
+      }
+      // Customers don't see teams and categories, so those changes are staff-only
+      const customerCanSee = [
+        'subject',
+        'status',
+        'priority',
+        'assigneeId',
+      ].some((field) => field in data);
+      return {
+        ticket: forViewer(actor, ticket),
+        info,
+        notices,
+        changed: Object.keys(data).length > 0,
+        customerCanSee,
+      };
     });
+
+    if (result.changed) {
+      this.notifier.publish(result.info, result.notices, result.customerCanSee);
+    }
+    return result.ticket;
   }
 
   private searchFilter(search: string): Prisma.TicketWhereInput[] {

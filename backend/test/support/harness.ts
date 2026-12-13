@@ -1,5 +1,6 @@
 import { overrideEmbeddingModels, overrideModels } from '@nestjs/ai/testing';
 import type { INestApplication } from '@nestjs/common';
+import type { Server } from 'node:http';
 import { Test } from '@nestjs/testing';
 import type { EmbeddingModel, LanguageModel } from 'ai';
 import request from 'supertest';
@@ -33,6 +34,11 @@ export interface AppOptions {
    * Default false, so tests of other features never call the model.
    */
   triage?: boolean;
+  /**
+   * true: listen on a random port, for WebSocket clients (see baseUrl()).
+   * Default false: supertest drives the server without a port.
+   */
+  listen?: boolean;
 }
 
 /**
@@ -74,7 +80,8 @@ export function useApp(options: AppOptions = {}) {
     const moduleRef = await builder.compile();
     app = moduleRef.createNestApplication();
     configureApp(app);
-    await app.init();
+    if (options.listen) await app.listen(0, '127.0.0.1');
+    else await app.init();
     prisma = app.get(PrismaService);
   });
 
@@ -132,8 +139,18 @@ export function useApp(options: AppOptions = {}) {
       return body === undefined ? req : req.send(body);
     };
 
+  /** http://127.0.0.1:<port>, when started with `listen: true`. */
+  const baseUrl = (): string => {
+    const address = (app.getHttpServer() as Server).address();
+    if (!address || typeof address === 'string') {
+      throw new Error('Start the app with useApp({ listen: true })');
+    }
+    return `http://127.0.0.1:${address.port}`;
+  };
+
   return {
     http,
+    baseUrl,
     prisma: () => prisma,
     registerOrg,
     makeUser,

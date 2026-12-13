@@ -5,6 +5,7 @@ import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { originCheck } from './common/middleware/origin-check.middleware.js';
 import type { Env } from './config/env.schema.js';
+import { RedisIoAdapter } from './realtime/redis-io.adapter.js';
 
 /**
  * Global HTTP setup shared by main.ts and the e2e tests,
@@ -25,4 +26,11 @@ export function configureApp(app: INestApplication): void {
   app.use(originCheck(frontendUrl));
   app.useGlobalPipes(new StandardSchemaValidationPipe());
   app.enableCors({ origin: frontendUrl, credentials: true });
+  app.useWebSocketAdapter(
+    new RedisIoAdapter(app, {
+      redisUrl: config.get('REDIS_URL', { infer: true }),
+      frontendUrl,
+      channelPrefix: `resolveai:${config.get('NODE_ENV', { infer: true })}:socket.io`,
+    }),
+  );
 }

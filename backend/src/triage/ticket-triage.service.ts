@@ -10,6 +10,11 @@ import {
 } from '../generated/prisma/client.js';
 import { AiSettings } from '../ai/ai-settings.js';
 import { tag } from '../assistant/prompt.js';
+import type { NotificationDto } from '../notifications/notification.dto.js';
+import {
+  type TicketInfo,
+  TicketNotifier,
+} from '../notifications/ticket-notifier.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ACTIVE_STATUSES } from '../tickets/ticket-status.js';
 
@@ -76,6 +81,7 @@ export class TicketTriageService {
     private readonly prisma: PrismaService,
     private readonly ai: AiService,
     private readonly settings: AiSettings,
+    private readonly notifier: TicketNotifier,
   ) {}
 
   async triage(ticketId: string): Promise<TriageOutcome> {
@@ -123,7 +129,16 @@ export class TicketTriageService {
     const teamId =
       object.team === null ? null : (teams[object.team - 1]?.id ?? null);
 
-    return this.apply(ticketId, object, teamId);
+    const result = await this.apply(ticketId, object, teamId);
+    if (result.outcome === 'triaged') {
+      // After commit. Customers see the priority, not the category or team
+      this.notifier.publish(
+        result.ticket,
+        result.notices,
+        result.appliedPriority,
+      );
+    }
+    return result.outcome;
   }
 
   /**
@@ -135,28 +150,41 @@ export class TicketTriageService {
     ticketId: string,
     suggestion: TriageSuggestion,
     teamId: string | null,
-  ): Promise<TriageOutcome> {
+  ): Promise<
+    | { outcome: 'missing' | 'already-triaged' }
+    | {
+        outcome: 'triaged';
+        ticket: TicketInfo;
+        notices: NotificationDto[];
+        appliedPriority: boolean;
+      }
+  > {
     return this.prisma.$transaction(async (tx) => {
       const [current] = await tx.$queryRaw<
         {
+          number: number;
+          subject: string;
+          organizationId: string;
           status: TicketStatus;
           priority: TicketPriority;
           category: TicketCategory | null;
           teamId: string | null;
+          assigneeId: string | null;
           customerId: string;
         }[]
       >`
-        SELECT status, priority, category, team_id AS "teamId",
-               customer_id AS "customerId"
+        SELECT number, subject, organization_id AS "organizationId",
+               status, priority, category, team_id AS "teamId",
+               assignee_id AS "assigneeId", customer_id AS "customerId"
         FROM tickets WHERE id = ${ticketId}::uuid
         FOR NO KEY UPDATE`;
-      if (!current) return 'missing';
+      if (!current) return { outcome: 'missing' as const };
       // Two jobs for one ticket (a retry racing the sweep): the lock orders them
       const done = await tx.ticketTriage.findUnique({
         where: { ticketId },
         select: { ticketId: true },
       });
-      if (done) return 'already-triaged';
+      if (done) return { outcome: 'already-triaged' as const };
 
       const events = await tx.ticketEvent.findMany({
         where: { ticketId },
@@ -177,12 +205,14 @@ export class TicketTriageService {
         active &&
         openedByCustomer &&
         !changed(TicketEventType.PRIORITY_CHANGED);
-      const applyTeam =
+      const teamName =
         active &&
         teamId !== null &&
         current.teamId === null &&
-        !changed(TicketEventType.TEAM_CHANGED) &&
-        (await this.lockTeam(tx, teamId));
+        !changed(TicketEventType.TEAM_CHANGED)
+          ? await this.lockTeam(tx, teamId)
+          : null;
+      const applyTeam = teamName !== null;
 
       const data: Prisma.TicketUncheckedUpdateInput = {};
       if (applyCategory) data.category = suggestion.category;
@@ -210,18 +240,37 @@ export class TicketTriageService {
       await tx.ticketEvent.create({
         data: { ticketId, type: TicketEventType.TRIAGED },
       });
-      return 'triaged';
+
+      const ticket: TicketInfo = {
+        id: ticketId,
+        number: current.number,
+        subject: current.subject,
+        organizationId: current.organizationId,
+        customerId: current.customerId,
+        assigneeId: current.assigneeId,
+        teamId: applyTeam ? teamId : current.teamId,
+      };
+      // The team hears about a new ticket in its queue (no actor: the AI did it)
+      const notices = teamName
+        ? await this.notifier.routed(tx, null, ticket, teamName)
+        : [];
+      return {
+        outcome: 'triaged' as const,
+        ticket,
+        notices,
+        appliedPriority: applyPriority,
+      };
     });
   }
 
-  /** The team still exists, and can't be deleted until we commit. */
+  /** The team's name, if it still exists. It can't be deleted until we commit. */
   private async lockTeam(
     tx: Prisma.TransactionClient,
     teamId: string,
-  ): Promise<boolean> {
-    const rows = await tx.$queryRaw<unknown[]>`
-      SELECT 1 FROM teams WHERE id = ${teamId}::uuid FOR SHARE`;
-    return rows.length > 0;
+  ): Promise<string | null> {
+    const [team] = await tx.$queryRaw<{ name: string }[]>`
+      SELECT name FROM teams WHERE id = ${teamId}::uuid FOR SHARE`;
+    return team?.name ?? null;
   }
 
   /**

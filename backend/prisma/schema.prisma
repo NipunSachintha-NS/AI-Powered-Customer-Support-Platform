@@ -57,6 +57,8 @@ model User {
   ticketEvents     TicketEvent[]
   ticketMessages   TicketMessage[]
   articles         Article[]
+  notifications    Notification[]  @relation("NotificationRecipient")
+  causedNotices    Notification[]  @relation("NotificationActor")
 
   @@index([organizationId, role])
   @@map("users")
@@ -154,14 +156,15 @@ model Ticket {
   createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization  Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   /// Deleting a customer erases their tickets with them (right to erasure).
-  customer     User            @relation("TicketCustomer", fields: [customerId], references: [id], onDelete: Cascade)
-  assignee     User?           @relation("TicketAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
-  team         Team?           @relation(fields: [teamId], references: [id], onDelete: SetNull)
-  events       TicketEvent[]
-  messages     TicketMessage[]
-  triage       TicketTriage?
+  customer      User            @relation("TicketCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+  assignee      User?           @relation("TicketAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  team          Team?           @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  events        TicketEvent[]
+  messages      TicketMessage[]
+  triage        TicketTriage?
+  notifications Notification[]
 
   @@unique([organizationId, number])
   // Lists are "newest first inside my organization", optionally by status or
@@ -396,4 +399,46 @@ model AuditLog {
   @@index([organizationId, actorId, id])
   @@index([organizationId, targetId, id])
   @@map("audit_logs")
+}
+
+enum NotificationType {
+  /// The ticket was assigned to you by someone else
+  TICKET_ASSIGNED
+  /// An unassigned ticket was routed to your team (by staff or AI triage)
+  TICKET_ROUTED
+  /// A public reply on a ticket you're involved in
+  TICKET_REPLY
+  /// A colleague left an internal note on your ticket
+  TICKET_NOTE
+  /// Your ticket was resolved or closed (customers), or the customer closed it (assignee)
+  TICKET_STATUS_CHANGED
+}
+
+/// Something a user should know about. Written in the same transaction as the
+/// change, then pushed over the WebSocket after commit. The table is the
+/// source of truth: a push that never arrives is caught up on the next fetch.
+model Notification {
+  id        String           @id @default(uuid(7)) @db.Uuid
+  /// Who it's for
+  userId    String           @map("user_id") @db.Uuid
+  type      NotificationType
+  ticketId  String           @map("ticket_id") @db.Uuid
+  /// Who caused it; null for AI triage
+  actorId   String?          @map("actor_id") @db.Uuid
+  /// What to show, as it was then: ticket number and subject, the actor's name,
+  /// a reply excerpt, the new status or team
+  data      Json
+  readAt    DateTime?        @map("read_at") @db.Timestamptz(3)
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user   User   @relation("NotificationRecipient", fields: [userId], references: [id], onDelete: Cascade)
+  actor  User?  @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  // My notifications, newest first; and the unread badge
+  @@index([userId, id])
+  @@index([userId, readAt])
+  @@index([ticketId])
+  @@index([actorId])
+  @@map("notifications")
 }
