@@ -1,6 +1,7 @@
 import { execSync } from 'node:child_process';
+import { Redis } from 'ioredis';
 import pg from 'pg';
-import { TEST_DATABASE_URL } from '../../vitest.config.e2e.js';
+import { TEST_DATABASE_URL, TEST_REDIS_URL } from '../../vitest.config.e2e.js';
 
 /** Runs once before all e2e files: ensure `resolveai_test` exists, then migrate it. */
 export default async function setup(): Promise<void> {
@@ -32,4 +33,13 @@ export default async function setup(): Promise<void> {
     stdio: 'inherit',
     env: { ...process.env, DATABASE_URL: TEST_DATABASE_URL },
   });
+
+  // Start without jobs or schedules left over from an earlier run
+  if (!TEST_REDIS_URL.endsWith('/1')) {
+    throw new Error('Refusing to flush a Redis database other than 1');
+  }
+  const redis = new Redis(TEST_REDIS_URL, { lazyConnect: true });
+  await redis.connect();
+  await redis.flushdb();
+  await redis.quit();
 }

@@ -14,6 +14,7 @@ import {
 import type { AuthUser } from '../auth/auth.types.js';
 import { isManager, STAFF_ROLES } from '../common/roles.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { TriageQueue } from '../triage/triage-queue.js';
 import { lockTicketRow, ticketScope } from './ticket-access.js';
 import {
   ACTIVE_STATUSES,
@@ -40,6 +41,7 @@ const ticketListSelect = {
   subject: true,
   status: true,
   priority: true,
+  category: true,
   createdAt: true,
   updatedAt: true,
   customer: {
@@ -55,6 +57,20 @@ const ticketDetailSelect = {
   firstResponseAt: true,
   resolvedAt: true,
   closedAt: true,
+  /** What AI triage suggested, and what it applied (staff only) */
+  triage: {
+    select: {
+      category: true,
+      priority: true,
+      team: { select: { id: true, name: true } },
+      summary: true,
+      reason: true,
+      appliedCategory: true,
+      appliedPriority: true,
+      appliedTeam: true,
+      createdAt: true,
+    },
+  },
   events: {
     select: {
       id: true,
@@ -83,9 +99,10 @@ const CUSTOMER_EVENTS: ReadonlySet<TicketEventType> = new Set([
 ]);
 
 /**
- * Teams are internal routing (e.g. "VIP & Enterprise"), so customers don't see
- * which team has their ticket, nor priority and team changes in its history.
- * They still see the current priority, who is handling it and its status.
+ * Teams, categories and AI triage are internal routing (e.g. "VIP &
+ * Enterprise"), so customers don't see them, nor priority, team and category
+ * changes in the history. They still see the current priority, who is
+ * handling it and its status.
  */
 function forViewer(actor: AuthUser, ticket: TicketListItem): TicketListItem;
 function forViewer(actor: AuthUser, ticket: TicketDetail): TicketDetail;
@@ -94,10 +111,12 @@ function forViewer(
   ticket: TicketListItem | TicketDetail,
 ): TicketListItem | TicketDetail {
   if (actor.role !== Role.CUSTOMER) return ticket;
-  if (!('events' in ticket)) return { ...ticket, team: null };
+  if (!('events' in ticket)) return { ...ticket, team: null, category: null };
   return {
     ...ticket,
     team: null,
+    category: null,
+    triage: null,
     events: ticket.events.filter((e) => CUSTOMER_EVENTS.has(e.type)),
   };
 }
@@ -112,7 +131,10 @@ const fullName = (user: { firstName: string; lastName: string } | null) =>
 
 @Injectable()
 export class TicketsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly triage: TriageQueue,
+  ) {}
 
   async create(actor: AuthUser, input: CreateTicketInput) {
     const isCustomer = actor.role === Role.CUSTOMER;
@@ -132,7 +154,7 @@ export class TicketsService {
     }
     if (input.assigneeId) this.assertCanAssign(actor, null, input.assigneeId);
 
-    return this.prisma.$transaction(async (tx) => {
+    const ticket = await this.prisma.$transaction(async (tx) => {
       // Customers open tickets for themselves; staff open them for a customer
       const customerId = input.customerId ?? actor.id;
       if (!isCustomer) await this.lockCustomer(tx, actor, customerId);
@@ -160,6 +182,9 @@ export class TicketsService {
       });
       return forViewer(actor, ticket);
     });
+    // After commit, so the job always finds the ticket
+    await this.triage.triage(ticket.id);
+    return ticket;
   }
 
   /** Newest first. UUIDv7 ids are time-ordered, so `id < cursor` pages backwards. */
@@ -167,6 +192,7 @@ export class TicketsService {
     const filters: Prisma.TicketWhereInput = {
       status: query.status && { in: query.status },
       priority: query.priority,
+      category: query.category === 'none' ? null : query.category,
       teamId: query.teamId,
       customerId: query.customerId,
       assigneeId:
@@ -275,6 +301,15 @@ export class TicketsService {
         });
       }
 
+      if (input.category !== undefined && input.category !== current.category) {
+        data.category = input.category;
+        events.push({
+          type: TicketEventType.CATEGORY_CHANGED,
+          fromValue: current.category,
+          toValue: input.category,
+        });
+      }
+
       if (
         input.assigneeId !== undefined &&
         input.assigneeId !== current.assigneeId
@@ -341,6 +376,7 @@ export class TicketsService {
         subject: true,
         status: true,
         priority: true,
+        category: true,
         assigneeId: true,
         teamId: true,
         resolvedAt: true,

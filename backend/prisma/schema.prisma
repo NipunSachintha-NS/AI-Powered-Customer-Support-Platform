@@ -70,9 +70,10 @@ model Team {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   members      TeamMember[]
   tickets      Ticket[]
+  triages      TicketTriage[]
 
   @@unique([organizationId, name])
   @@map("teams")
@@ -132,23 +133,25 @@ enum TicketPriority {
 
 /// A customer's support request.
 model Ticket {
-  id              String         @id @default(uuid(7)) @db.Uuid
+  id              String          @id @default(uuid(7)) @db.Uuid
   /// Human-friendly number, unique inside the organization (#1, #2, ...)
   number          Int
   subject         String
   description     String
-  status          TicketStatus   @default(OPEN)
-  priority        TicketPriority @default(MEDIUM)
-  organizationId  String         @map("organization_id") @db.Uuid
-  customerId      String         @map("customer_id") @db.Uuid
-  assigneeId      String?        @map("assignee_id") @db.Uuid
-  teamId          String?        @map("team_id") @db.Uuid
+  status          TicketStatus    @default(OPEN)
+  priority        TicketPriority  @default(MEDIUM)
+  /// Set by AI triage or by staff; null until then
+  category        TicketCategory?
+  organizationId  String          @map("organization_id") @db.Uuid
+  customerId      String          @map("customer_id") @db.Uuid
+  assigneeId      String?         @map("assignee_id") @db.Uuid
+  teamId          String?         @map("team_id") @db.Uuid
   /// First public reply from staff. Used for response-time analytics.
-  firstResponseAt DateTime?      @map("first_response_at") @db.Timestamptz(3)
-  resolvedAt      DateTime?      @map("resolved_at") @db.Timestamptz(3)
-  closedAt        DateTime?      @map("closed_at") @db.Timestamptz(3)
-  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  firstResponseAt DateTime?       @map("first_response_at") @db.Timestamptz(3)
+  resolvedAt      DateTime?       @map("resolved_at") @db.Timestamptz(3)
+  closedAt        DateTime?       @map("closed_at") @db.Timestamptz(3)
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   /// Deleting a customer erases their tickets with them (right to erasure).
@@ -157,6 +160,7 @@ model Ticket {
   team         Team?           @relation(fields: [teamId], references: [id], onDelete: SetNull)
   events       TicketEvent[]
   messages     TicketMessage[]
+  triage       TicketTriage?
 
   @@unique([organizationId, number])
   // Lists are "newest first inside my organization", optionally by status or
@@ -164,6 +168,7 @@ model Ticket {
   @@index([organizationId, id])
   @@index([organizationId, status, id])
   @@index([organizationId, assigneeId, id])
+  @@index([organizationId, category, id])
   @@index([customerId, id])
   @@index([assigneeId])
   @@index([teamId])
@@ -176,6 +181,44 @@ enum TicketEventType {
   PRIORITY_CHANGED
   ASSIGNEE_CHANGED
   TEAM_CHANGED
+  CATEGORY_CHANGED
+  /// AI triage ran (actor null). Details in ticket_triages.
+  TRIAGED
+}
+
+enum TicketCategory {
+  BILLING
+  ACCOUNT
+  TECHNICAL
+  SHIPPING
+  FEEDBACK
+  OTHER
+}
+
+/// What AI triage suggested for a new ticket, and which suggestions it
+/// applied. A suggestion is applied only to a field nobody had set yet, so
+/// staff decisions always win. Kept for analytics: how often staff disagree.
+model TicketTriage {
+  ticketId        String         @id @map("ticket_id") @db.Uuid
+  category        TicketCategory
+  priority        TicketPriority
+  /// The team it would route to (null: none fits)
+  teamId          String?        @map("team_id") @db.Uuid
+  /// One sentence for agents: what the customer needs
+  summary         String
+  /// Why that priority
+  reason          String
+  model           String
+  appliedCategory Boolean        @map("applied_category")
+  appliedPriority Boolean        @map("applied_priority")
+  appliedTeam     Boolean        @map("applied_team")
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  team   Team?  @relation(fields: [teamId], references: [id], onDelete: SetNull)
+
+  @@index([teamId])
+  @@map("ticket_triages")
 }
 
 /// One entry in a ticket's activity history, e.g. "Grace changed status from OPEN to RESOLVED".

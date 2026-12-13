@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { TicketPriority, TicketStatus } from '../generated/prisma/client.js';
+import {
+  TicketCategory,
+  TicketPriority,
+  TicketStatus,
+} from '../generated/prisma/client.js';
 
 const subject = z.string().trim().min(3).max(200);
 const description = z.string().trim().min(1).max(10_000);
@@ -21,6 +25,7 @@ export const updateTicketSchema = z
     subject,
     status: z.enum(TicketStatus),
     priority: z.enum(TicketPriority),
+    category: z.enum(TicketCategory).nullable(),
     assigneeId: z.uuid().nullable(),
     teamId: z.uuid().nullable(),
   })
@@ -42,6 +47,8 @@ const statusList = z
 export const listTicketsQuerySchema = z.object({
   status: statusList.optional(),
   priority: z.enum(TicketPriority).optional(),
+  /** A category, or "none" for tickets not categorized yet. */
+  category: z.union([z.enum(TicketCategory), z.literal('none')]).optional(),
   /** A user id, "me" for my tickets, or "none" for unassigned tickets. */
   assigneeId: z
     .union([z.literal('me'), z.literal('none'), z.uuid()])

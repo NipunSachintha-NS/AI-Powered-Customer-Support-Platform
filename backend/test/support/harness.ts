@@ -7,6 +7,7 @@ import { AiSettings } from '../../src/ai/ai-settings.js';
 import { AppModule } from '../../src/app.module.js';
 import { configureApp } from '../../src/app.setup.js';
 import { PrismaService } from '../../src/prisma/prisma.service.js';
+import { TriageQueue } from '../../src/triage/triage-queue.js';
 import { hashingEmbedder, unexpectedChat } from './fake-ai.js';
 
 export type RoleName = 'ADMIN' | 'MANAGER' | 'AGENT' | 'CUSTOMER';
@@ -27,6 +28,11 @@ export interface AppOptions {
   embeddings?: EmbeddingModel;
   /** false: run as a server without OPENAI_API_KEY. Default true. */
   aiEnabled?: boolean;
+  /**
+   * true: new tickets are triaged by the chat model, as in production.
+   * Default false, so tests of other features never call the model.
+   */
+  triage?: boolean;
 }
 
 /**
@@ -50,6 +56,12 @@ export function useApp(options: AppOptions = {}) {
     builder = overrideEmbeddingModels(builder, {
       default: options.embeddings ?? hashingEmbedder(),
     });
+    if (!options.triage) {
+      builder = builder.overrideProvider(TriageQueue).useValue({
+        triage: async () => {},
+        scheduleSweep: async () => {},
+      } satisfies Pick<TriageQueue, 'triage' | 'scheduleSweep'>);
+    }
     if (options.aiEnabled === false) {
       builder = builder.overrideProvider(AiSettings).useValue(
         Object.assign(Object.create(AiSettings.prototype) as AiSettings, {
