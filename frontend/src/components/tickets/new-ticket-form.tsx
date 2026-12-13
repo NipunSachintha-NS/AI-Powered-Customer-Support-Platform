@@ -8,6 +8,7 @@ import { Loader2Icon } from "lucide-react"
 import { toast } from "sonner"
 import { z } from "zod"
 import { useAuth } from "@/components/providers/auth-provider"
+import { SuggestedArticles } from "@/components/knowledge/suggested-articles"
 import { PageHeader } from "@/components/layout/page-header"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -49,6 +50,7 @@ export function NewTicketForm() {
   const [teamId, setTeamId] = useState(NONE)
   const [assigneeId, setAssigneeId] = useState(NONE)
   const [errors, setErrors] = useState<Record<string, { message: string }[]>>({})
+  const [subject, setSubject] = useState("")
 
   const teams = useTeams(manager)
   const staff = useStaff(manager)
@@ -153,9 +155,12 @@ export function NewTicketForm() {
                   placeholder="e.g. I was charged twice this month"
                   aria-invalid={!!errors.subject?.length}
                   maxLength={200}
+                  onChange={(e) => setSubject(e.target.value)}
                 />
                 <FieldError errors={errors.subject} />
               </Field>
+
+              {user?.role === "CUSTOMER" && <SuggestedArticles text={subject} />}
 
               <Field data-invalid={!!errors.description?.length}>
                 <FieldLabel htmlFor="description">Description</FieldLabel>
