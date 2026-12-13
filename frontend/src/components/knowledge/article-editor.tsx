@@ -1,10 +1,10 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { ExternalLinkIcon, Loader2Icon, Trash2Icon } from "lucide-react"
+import { ExternalLinkIcon, FileUpIcon, Loader2Icon, Trash2Icon } from "lucide-react"
 import { toast } from "sonner"
 import { useAuth } from "@/components/providers/auth-provider"
 import { PageHeader } from "@/components/layout/page-header"
@@ -29,6 +29,7 @@ import { fullName, isManager, timeAgo } from "@/lib/format"
 import { queryKeys } from "@/lib/queries"
 import type { Article, ArticleStatus } from "@/types/api"
 import { ArticleStatusBadge, IndexStateBadge } from "./article-badges"
+import { articleFromFile, looksBinary, MAX_IMPORT_BYTES } from "./import-file"
 import { Markdown } from "./markdown"
 
 type Errors = { title?: string; body?: string }
@@ -60,6 +61,7 @@ export function ArticleEditor({ article }: { article?: Article }) {
   const [errors, setErrors] = useState<Errors>({})
   const [conflict, setConflict] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
 
   const manager = !!user && isManager(user.role)
   const published = article?.status === "PUBLISHED"
@@ -156,6 +158,29 @@ export function ArticleEditor({ article }: { article?: Article }) {
     setConflict(false)
   }
 
+  /** Fills a new article from a Markdown or text file, read in the browser. */
+  async function importFile(file: File) {
+    if (file.size > MAX_IMPORT_BYTES) {
+      toast.error("That file is too large to be an article (over 1 MB)")
+      return
+    }
+    const text = await file.text()
+    if (looksBinary(text)) {
+      toast.error("That isn't a text file. Import Markdown (.md) or plain text (.txt).")
+      return
+    }
+    const imported = articleFromFile(file.name, text)
+    if (imported.body.length > 50_000) {
+      toast.error("That file is longer than an article can be (50,000 characters)")
+      return
+    }
+    if ((title.trim() || body.trim()) && !window.confirm("Replace what you've written with the file?")) return
+    setTitle(imported.title)
+    setBody(imported.body)
+    setErrors({})
+    toast.success(`Imported ${file.name}. Check it, then save.`)
+  }
+
   function submit(status?: ArticleStatus) {
     const next = validate(title, body)
     setErrors(next)
@@ -188,15 +213,37 @@ export function ArticleEditor({ article }: { article?: Article }) {
           )
         }
         actions={
-          published && (
-            <Button
-              variant="outline"
-              nativeButton={false}
-              render={<Link href={`/help/${article.id}`} target="_blank" />}
-            >
-              <ExternalLinkIcon />
-              View in help center
-            </Button>
+          !article ? (
+            <>
+              <input
+                ref={fileInput}
+                type="file"
+                accept=".md,.markdown,.txt,text/markdown,text/plain"
+                className="hidden"
+                aria-label="Markdown or text file to import"
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  // Cleared, so choosing the same file again imports it again
+                  e.target.value = ""
+                  if (file) void importFile(file)
+                }}
+              />
+              <Button variant="outline" onClick={() => fileInput.current?.click()} disabled={busy}>
+                <FileUpIcon />
+                Import file
+              </Button>
+            </>
+          ) : (
+            published && (
+              <Button
+                variant="outline"
+                nativeButton={false}
+                render={<Link href={`/help/${article.id}`} target="_blank" />}
+              >
+                <ExternalLinkIcon />
+                View in help center
+              </Button>
+            )
           )
         }
       />

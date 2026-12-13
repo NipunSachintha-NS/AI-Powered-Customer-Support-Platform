@@ -1,0 +1,25 @@
+/** Larger than any article can be (50,000 characters), with room for Markdown syntax. */
+export const MAX_IMPORT_BYTES = 1_000_000
+
+/**
+ * A Markdown or plain-text file as an article: a "# Heading" on its first
+ * line becomes the title (and leaves the body), otherwise the file name does.
+ */
+export function articleFromFile(fileName: string, text: string): { title: string; body: string } {
+  const content = text
+    .replace(/^\uFEFF/, "")
+    .replace(/\r\n?/g, "\n")
+    .trim()
+  const heading = /^#[ \t]+(.+?)[ \t#]*(?:\n|$)/.exec(content)
+  if (heading) {
+    return { title: heading[1]!.trim().slice(0, 200), body: content.slice(heading[0].length).trim() }
+  }
+  const name = fileName
+    .replace(/\.[^.]+$/, "")
+    .replace(/[-_]+/g, " ")
+    .trim()
+  return { title: (name.charAt(0).toUpperCase() + name.slice(1)).slice(0, 200), body: content }
+}
+
+/** NUL characters don't occur in text: it's a PDF, an image or another binary file. */
+export const looksBinary = (text: string) => text.includes("\u0000")
