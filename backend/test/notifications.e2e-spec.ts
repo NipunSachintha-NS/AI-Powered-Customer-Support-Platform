@@ -361,6 +361,34 @@ describe('Notifications (e2e)', () => {
     ).toBe(0);
     expect(await unread(agent)).toBe(0);
   });
+
+  // A closed ticket keeps its assignee as history, even one who has since
+  // lost access, and staff can reopen it and keep working on it.
+  it.each([
+    ['demoted to customer', { role: 'CUSTOMER' }],
+    ['deactivated', { isActive: false }],
+  ])(
+    'tells an assignee who was %s nothing more about the ticket',
+    async (_, change) => {
+      await update(admin, { assigneeId: agent.id });
+      await update(admin, { status: 'CLOSED' });
+      await patch(admin, `/api/users/${agent.id}`, change).expect(200);
+      const before = await prisma().notification.count({
+        where: { userId: agent.id },
+      });
+
+      await say(admin, 'INTERNAL: refund approved', true);
+      await update(admin, { status: 'OPEN' });
+      await say(customer, 'It is still broken');
+      await update(customer, { status: 'CLOSED' });
+
+      expect(
+        await prisma().notification.count({ where: { userId: agent.id } }),
+      ).toBe(before);
+      // The customer still hears about staff work on their ticket
+      expect(await types(customer)).toContain('TICKET_STATUS_CHANGED');
+    },
+  );
 });
 
 describe('Notifications of AI triage (e2e)', () => {

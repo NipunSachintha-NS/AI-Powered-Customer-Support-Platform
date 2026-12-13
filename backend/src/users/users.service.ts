@@ -211,11 +211,9 @@ export class UsersService {
         );
       }
 
-      // Customers can't be in teams, so a demotion leaves them all. Their
-      // notifications go too: they may quote internal notes.
+      // Customers can't be in teams, so a demotion leaves them all
       if (input.role === Role.CUSTOMER) {
         await tx.teamMember.deleteMany({ where: { userId: id } });
-        await tx.notification.deleteMany({ where: { userId: id } });
       }
 
       // A deactivated user is signed out everywhere immediately
@@ -228,6 +226,13 @@ export class UsersService {
         input.isActive === false || input.role === Role.CUSTOMER
           ? await this.releaseTickets(tx, actor, updated)
           : 0;
+
+      // A demoted user's notifications go too: they may quote internal
+      // notes. After the release, which waits for ticket writes in progress,
+      // so this also sees the notifications those just committed.
+      if (input.role === Role.CUSTOMER) {
+        await tx.notification.deleteMany({ where: { userId: id } });
+      }
 
       await this.audit.record(
         tx,

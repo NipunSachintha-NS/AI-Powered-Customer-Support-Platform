@@ -30,6 +30,12 @@ type Actor = Pick<AuthUser, 'id' | 'firstName' | 'lastName' | 'role'> | null;
 
 const EXCERPT_LENGTH = 140;
 
+/** What a ticket's own customer may hear about: never notes or routing. */
+const CUSTOMER_TYPES: readonly NotificationType[] = [
+  NotificationType.TICKET_REPLY,
+  NotificationType.TICKET_STATUS_CHANGED,
+];
+
 export function excerptOf(body: string): string {
   const text = body.replace(/\s+/g, ' ').trim();
   return text.length > EXCERPT_LENGTH
@@ -160,7 +166,11 @@ export class TicketNotifier {
     recipients: string[],
     extra: Partial<NotificationData> = {},
   ): Promise<NotificationDto[]> {
-    const userIds = [...new Set(recipients)].filter((id) => id !== actor?.id);
+    const candidates = [...new Set(recipients)].filter(
+      (id) => id !== actor?.id,
+    );
+    if (candidates.length === 0) return [];
+    const userIds = await this.allowed(tx, ticket, type, candidates);
     if (userIds.length === 0) return [];
 
     const data: NotificationData = {
@@ -180,6 +190,36 @@ export class TicketNotifier {
       select: notificationSelect,
     });
     return rows.map(toDto);
+  }
+
+  /**
+   * Re-checks each recipient against who they are now, not who they were when
+   * they were assigned: active staff of the ticket's organization, or the
+   * ticket's own customer for what customers may see. A closed ticket keeps a
+   * demoted or deactivated assignee as history, and they must not hear about
+   * its internal notes or other customers' replies if it is reopened.
+   * Not locked: a FOR SHARE here, after the ticket row, would deadlock with a
+   * demotion, which locks the user and then the tickets it releases.
+   */
+  private async allowed(
+    tx: Prisma.TransactionClient,
+    ticket: TicketInfo,
+    type: NotificationType,
+    userIds: string[],
+  ): Promise<string[]> {
+    const users = await tx.user.findMany({
+      where: {
+        id: { in: userIds },
+        organizationId: ticket.organizationId,
+        isActive: true,
+        OR: [
+          { role: { not: Role.CUSTOMER } },
+          ...(CUSTOMER_TYPES.includes(type) ? [{ id: ticket.customerId }] : []),
+        ],
+      },
+      select: { id: true },
+    });
+    return users.map((u) => u.id);
   }
 
   private async teamMembers(
