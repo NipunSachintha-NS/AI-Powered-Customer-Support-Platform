@@ -233,17 +233,55 @@ model Article {
   /// Bumped on every edit. Edits send the version they started from, so two
   /// people editing at once can't silently overwrite each other.
   version        Int           @default(1)
+  /// The version whose text is in `chunks` (null: nothing indexed yet).
+  /// Published and indexedVersion = version means search is up to date.
+  indexedVersion Int?          @map("indexed_version")
+  /// Why the last indexing attempt failed, until one succeeds.
+  indexError     String?       @map("index_error")
   authorId       String?       @map("author_id") @db.Uuid
   publishedAt    DateTime?     @map("published_at") @db.Timestamptz(3)
   createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   /// Articles outlive their author.
-  author       User?        @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  author       User?          @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  chunks       ArticleChunk[]
 
   @@index([organizationId, status, id])
   @@index([organizationId, id])
   @@index([authorId])
   @@map("articles")
+}
+
+/// A searchable piece of a published article: one section of it, with an
+/// embedding for search by meaning and a tsvector for keyword search.
+/// The migration creates the generated tsvector column and the HNSW index in
+/// SQL. They are declared below as Prisma introspects them, so future
+/// migrations leave them alone (check with `prisma migrate diff`).
+model ArticleChunk {
+  id             String                       @id @default(uuid(7)) @db.Uuid
+  articleId      String                       @map("article_id") @db.Uuid
+  /// Copied from the article, so search filters chunks without a join
+  organizationId String                       @map("organization_id") @db.Uuid
+  position       Int
+  /// "Article title › Section heading": weighted above the text in keyword search
+  heading        String
+  content        String
+  /// text-embedding-3-small: 1536 dimensions. Null when AI is not configured.
+  embedding      Unsupported("vector(1536)")?
+  /// The model that made `embedding`: vectors of different models can't be compared
+  embeddingModel String?                      @map("embedding_model")
+  /// GENERATED ALWAYS from heading (weight A) and content (weight B)
+  searchVector   Unsupported("tsvector")?     @default(dbgenerated("(setweight(to_tsvector('english'::regconfig, heading), 'A'::\"char\") || setweight(to_tsvector('english'::regconfig, content), 'B'::\"char\"))")) @map("search_vector")
+  createdAt      DateTime                     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  article Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@unique([articleId, position])
+  @@index([organizationId])
+  /// HNSW with vector_cosine_ops in SQL; Prisma can't express the type
+  @@index([embedding])
+  @@index([searchVector], type: Gin)
+  @@map("article_chunks")
 }

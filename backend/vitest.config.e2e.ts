@@ -30,6 +30,11 @@ export default defineConfig({
       FRONTEND_URL: 'http://localhost:3000',
       // Tests sign in many times from one IP; the throttle test lowers this itself
       THROTTLE_AUTH_LIMIT: '1000',
+      // Redis database 1: a dev server's worker (database 0) never takes test jobs
+      REDIS_URL: 'redis://127.0.0.1:6379/1',
+      // Turns AI features on; the harness swaps the models for offline fakes
+      OPENAI_API_KEY: 'test-key-never-sent',
+      OPENAI_EMBEDDING_MODEL: 'test-embedding',
     },
   },
 });

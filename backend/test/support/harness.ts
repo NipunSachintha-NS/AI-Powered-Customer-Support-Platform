@@ -1,9 +1,13 @@
+import { overrideEmbeddingModels, overrideModels } from '@nestjs/ai/testing';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import type { EmbeddingModel, LanguageModel } from 'ai';
 import request from 'supertest';
+import { AiSettings } from '../../src/ai/ai-settings.js';
 import { AppModule } from '../../src/app.module.js';
 import { configureApp } from '../../src/app.setup.js';
 import { PrismaService } from '../../src/prisma/prisma.service.js';
+import { hashingEmbedder, unexpectedChat } from './fake-ai.js';
 
 export type RoleName = 'ADMIN' | 'MANAGER' | 'AGENT' | 'CUSTOMER';
 
@@ -16,11 +20,21 @@ export interface Session {
 export const PASSWORD = 'correct horse battery';
 export const UNKNOWN_ID = '0198a000-0000-7000-8000-000000000000';
 
+export interface AppOptions {
+  /** Default: fails any call. Tests of AI features pass a FakeModel. */
+  chat?: LanguageModel;
+  /** Default: hashingEmbedder(). */
+  embeddings?: EmbeddingModel;
+  /** false: run as a server without OPENAI_API_KEY. Default true. */
+  aiEnabled?: boolean;
+}
+
 /**
  * Boots the real app once per describe block and returns request helpers.
- * Must be called inside a `describe`.
+ * Must be called inside a `describe`. AI models are always fakes: tests never
+ * reach OpenAI.
  */
-export function useApp() {
+export function useApp(options: AppOptions = {}) {
   let app: INestApplication;
   let prisma: PrismaService;
   const http = () => request(app.getHttpServer());
@@ -29,9 +43,23 @@ export function useApp() {
   vi.setConfig({ testTimeout: 60_000 });
 
   beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
+    let builder = Test.createTestingModule({ imports: [AppModule] });
+    builder = overrideModels(builder, {
+      default: options.chat ?? unexpectedChat(),
+    });
+    builder = overrideEmbeddingModels(builder, {
+      default: options.embeddings ?? hashingEmbedder(),
+    });
+    if (options.aiEnabled === false) {
+      builder = builder.overrideProvider(AiSettings).useValue(
+        Object.assign(Object.create(AiSettings.prototype) as AiSettings, {
+          enabled: false,
+          chatModel: 'none',
+          embeddingModel: 'none',
+        }),
+      );
+    }
+    const moduleRef = await builder.compile();
     app = moduleRef.createNestApplication();
     configureApp(app);
     await app.init();

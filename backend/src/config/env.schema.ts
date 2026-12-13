@@ -29,6 +29,17 @@ export const envSchema = z.object({
     .min(32, 'JWT_ACCESS_SECRET must be at least 32 characters'),
   JWT_ACCESS_TTL_SECONDS: z.coerce.number().int().positive().default(900),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(7),
+
+  // AI (OpenAI). Optional: without a key, search is keyword-only and AI
+  // drafting is off. An empty value counts as not set.
+  OPENAI_API_KEY: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => v || undefined),
+  OPENAI_CHAT_MODEL: z.string().min(1).default('gpt-5.4-mini'),
+  // Any OpenAI embedding model that can return 1536 dimensions (the column size)
+  OPENAI_EMBEDDING_MODEL: z.string().min(1).default('text-embedding-3-small'),
 });
 
 export type Env = z.infer<typeof envSchema>;

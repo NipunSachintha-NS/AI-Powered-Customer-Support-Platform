@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { ArticleStatus, Prisma, Role } from '../generated/prisma/client.js';
 import type { AuthUser } from '../auth/auth.types.js';
-import { isManager } from '../common/roles.js';
+import { isManager, isStaff } from '../common/roles.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { personSelect } from '../tickets/tickets.service.js';
 import type {
@@ -14,6 +14,7 @@ import type {
   ListArticlesQuery,
   UpdateArticleInput,
 } from './articles.schemas.js';
+import { KnowledgeQueue } from './knowledge-queue.js';
 import { excerpt } from './markdown.js';
 
 const articleSelect = {
@@ -22,6 +23,8 @@ const articleSelect = {
   body: true,
   status: true,
   version: true,
+  indexedVersion: true,
+  indexError: true,
   publishedAt: true,
   createdAt: true,
   updatedAt: true,
@@ -30,11 +33,32 @@ const articleSelect = {
 
 type ArticleRow = Prisma.ArticleGetPayload<{ select: typeof articleSelect }>;
 
+/**
+ * Whether search and AI answers use the current text of a published article:
+ * INDEXED, PENDING (queued or running) or FAILED (being retried). Null for
+ * drafts. Staff only.
+ */
+export type IndexState = 'INDEXED' | 'PENDING' | 'FAILED';
+
+function present(actor: AuthUser, row: ArticleRow) {
+  const { indexedVersion, indexError, ...article } = row;
+  let indexState: IndexState | null = null;
+  if (article.status === ArticleStatus.PUBLISHED) {
+    indexState =
+      indexedVersion === article.version
+        ? 'INDEXED'
+        : indexError
+          ? 'FAILED'
+          : 'PENDING';
+  }
+  return isStaff(actor.role) ? { ...article, indexState } : article;
+}
+
 /** Lists carry a plain-text excerpt instead of the whole body. */
-const toListItem = ({ body, ...article }: ArticleRow) => ({
-  ...article,
-  excerpt: excerpt(body),
-});
+const toListItem = (actor: AuthUser, row: ArticleRow) => {
+  const { body, ...article } = present(actor, row);
+  return { ...article, excerpt: excerpt(body) };
+};
 
 /**
  * Who may do what:
@@ -44,7 +68,10 @@ const toListItem = ({ body, ...article }: ArticleRow) => ({
  */
 @Injectable()
 export class ArticlesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly queue: KnowledgeQueue,
+  ) {}
 
   /** Newest first, by UUIDv7 id. */
   async list(actor: AuthUser, query: ListArticlesQuery) {
@@ -65,12 +92,16 @@ export class ArticlesService {
     const hasMore = rows.length > query.limit;
     const page = hasMore ? rows.slice(0, query.limit) : rows;
     return {
-      data: page.map(toListItem),
+      data: page.map((row) => toListItem(actor, row)),
       nextCursor: hasMore ? page.at(-1)!.id : null,
     };
   }
 
-  async findOne(actor: AuthUser, id: string): Promise<ArticleRow> {
+  async findOne(actor: AuthUser, id: string) {
+    return present(actor, await this.load(actor, id));
+  }
+
+  private async load(actor: AuthUser, id: string): Promise<ArticleRow> {
     const article = await this.prisma.article.findFirst({
       where: {
         id,
@@ -85,10 +116,10 @@ export class ArticlesService {
     return article;
   }
 
-  create(actor: AuthUser, input: CreateArticleInput): Promise<ArticleRow> {
+  async create(actor: AuthUser, input: CreateArticleInput) {
     const status = input.status ?? ArticleStatus.DRAFT;
     this.assertCanSetStatus(actor, status);
-    return this.prisma.article.create({
+    const article = await this.prisma.article.create({
       data: {
         organizationId: actor.organizationId,
         authorId: actor.id,
@@ -99,14 +130,18 @@ export class ArticlesService {
       },
       select: articleSelect,
     });
+    if (status === ArticleStatus.PUBLISHED) {
+      await this.queue.indexArticle(article.id, article.version);
+    }
+    return present(actor, article);
   }
 
   async update(
     actor: AuthUser,
     id: string,
     { version, ...input }: UpdateArticleInput,
-  ): Promise<ArticleRow> {
-    const current = await this.findOne(actor, id);
+  ) {
+    const current = await this.load(actor, id);
     if (!isManager(actor.role) && current.status !== ArticleStatus.DRAFT) {
       throw new ForbiddenException('Only managers can edit published articles');
     }
@@ -131,6 +166,14 @@ export class ArticlesService {
       throw new ConflictException(
         'Someone else changed this article. Reload it to see their changes.',
       );
+    }
+    // Published before or after: search must follow (or forget) the new text
+    const status = input.status ?? current.status;
+    if (
+      current.status === ArticleStatus.PUBLISHED ||
+      status === ArticleStatus.PUBLISHED
+    ) {
+      await this.queue.indexArticle(id, version + 1);
     }
     return this.findOne(actor, id);
   }

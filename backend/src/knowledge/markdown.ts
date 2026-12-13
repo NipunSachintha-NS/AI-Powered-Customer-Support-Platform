@@ -1,13 +1,25 @@
+const FENCE_LINE = /^[ \t]*(?:```|~~~)[^\n]*(?:\n|$)/m;
+
 /**
- * Markdown to plain text, for excerpts and search: drops the syntax and keeps
- * the words. Not a full Markdown parser; articles are written in the app's
- * editor, so this covers what that produces.
+ * Markdown to plain text, for excerpts, search and embeddings: drops the
+ * syntax and keeps the words. Code blocks are kept as they are (minus their
+ * fences), so `# comment` in a shell snippet survives. Not a full Markdown
+ * parser; articles are written in the app's editor, so this covers what that
+ * produces.
  */
 export function toPlainText(markdown: string): string {
+  // Splitting on fence lines alternates prose (even) and code (odd)
+  return markdown
+    .split(FENCE_LINE)
+    .map((part, i) => (i % 2 === 1 ? part : proseToPlainText(part)))
+    .join('')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function proseToPlainText(markdown: string): string {
   return (
     markdown
-      // fenced code blocks: keep the code, drop the fences
-      .replace(/^```[^\n]*\n?/gm, '')
       // images: drop entirely; links: keep the text
       .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
       .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
@@ -19,8 +31,6 @@ export function toPlainText(markdown: string): string {
       .replace(/(\*\*|__|\*|_|~~|`)(\S(?:.*?\S)?)\1/g, '$2')
       .replace(/`/g, '')
       .replace(/[ \t]+/g, ' ')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim()
   );
 }
 
