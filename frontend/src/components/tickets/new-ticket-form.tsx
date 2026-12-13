@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Loader2Icon } from "lucide-react"
 import { toast } from "sonner"
@@ -50,7 +50,13 @@ export function NewTicketForm() {
   const [teamId, setTeamId] = useState(NONE)
   const [assigneeId, setAssigneeId] = useState(NONE)
   const [errors, setErrors] = useState<Record<string, { message: string }[]>>({})
-  const [subject, setSubject] = useState("")
+  // Prefilled from the help center assistant, with what the customer already asked
+  const searchParams = useSearchParams()
+  const prefill = {
+    subject: searchParams.get("subject") ?? "",
+    description: searchParams.get("description") ?? "",
+  }
+  const [subject, setSubject] = useState(prefill.subject)
 
   const teams = useTeams(manager)
   const staff = useStaff(manager)
@@ -155,6 +161,7 @@ export function NewTicketForm() {
                   placeholder="e.g. I was charged twice this month"
                   aria-invalid={!!errors.subject?.length}
                   maxLength={200}
+                  defaultValue={prefill.subject}
                   onChange={(e) => setSubject(e.target.value)}
                 />
                 <FieldError errors={errors.subject} />
@@ -168,6 +175,7 @@ export function NewTicketForm() {
                   id="description"
                   name="description"
                   rows={7}
+                  defaultValue={prefill.description}
                   placeholder="What happened, what you expected, and any order numbers or error messages."
                   aria-invalid={!!errors.description?.length}
                 />

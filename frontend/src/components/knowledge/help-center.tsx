@@ -11,12 +11,14 @@ import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/ca
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useDebouncedValue } from "@/hooks/use-debounced-value"
-import { useArticleList, useKnowledgeSearch } from "@/lib/queries"
+import { useAiStatus, useArticleList, useKnowledgeSearch } from "@/lib/queries"
+import { HelpAssistant } from "./help-assistant"
 import { KnowledgeHits } from "./knowledge-hits"
 
 /** Published articles, and search across them by keywords and meaning. */
 export function HelpCenter() {
   const { user } = useAuth()
+  const ai = useAiStatus()
   const [query, setQuery] = useState("")
   const debounced = useDebouncedValue(query.trim(), 300)
   const searching = debounced.length >= 2
@@ -29,6 +31,8 @@ export function HelpCenter() {
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
       <PageHeader title="Help center" description="Answers to common questions. Search in your own words." />
 
+      {ai.data?.enabled && <HelpAssistant />}
+
       <div className="relative">
         <SearchIcon className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2" />
         <Input
@@ -39,7 +43,6 @@ export function HelpCenter() {
           aria-label="Search the help center"
           maxLength={200}
           className="h-11 pl-10 text-base"
-          autoFocus
         />
         {search.isFetching && (
           <Loader2Icon className="text-muted-foreground absolute top-1/2 right-3 size-4 -translate-y-1/2 animate-spin" />

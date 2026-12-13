@@ -162,6 +162,14 @@ export interface KnowledgeSearchResult {
   hits: KnowledgeHit[]
 }
 
+/** The help center assistant's answer. answered=false: the articles don't cover it. */
+export interface HelpAnswer {
+  answer: string
+  answered: boolean
+  sources: { articleId: string; title: string; heading: string }[]
+  searchMode: "hybrid" | "keyword"
+}
+
 export interface ReplySuggestion {
   reply: string
   /** false: the knowledge base doesn't cover it, so the draft is a holding reply */
