@@ -177,3 +177,39 @@ export interface ReplySuggestion {
   sources: { articleId: string; title: string; heading: string }[]
   searchMode: "hybrid" | "keyword"
 }
+
+export type AuditAction =
+  | "ORGANIZATION_CREATED"
+  | "LOGIN_SUCCEEDED"
+  | "LOGIN_FAILED"
+  | "SESSION_REUSE_DETECTED"
+  | "PASSWORD_CHANGED"
+  | "USER_CREATED"
+  | "USER_UPDATED"
+  | "USER_ROLE_CHANGED"
+  | "USER_DEACTIVATED"
+  | "USER_REACTIVATED"
+  | "TEAM_CREATED"
+  | "TEAM_UPDATED"
+  | "TEAM_DELETED"
+  | "TEAM_MEMBER_ADDED"
+  | "TEAM_MEMBER_REMOVED"
+  | "ARTICLE_PUBLISHED"
+  | "ARTICLE_UPDATED"
+  | "ARTICLE_UNPUBLISHED"
+  | "ARTICLE_DELETED"
+
+export type AuditTargetType = "ORGANIZATION" | "USER" | "TEAM" | "ARTICLE"
+
+/** One audit log entry. Names, emails and labels are snapshots from when it happened. */
+export interface AuditLogEntry {
+  id: string
+  action: AuditAction
+  /** null: the system, or a failed sign-in */
+  actor: { id: string; name: string | null; email: string | null } | null
+  target: { type: AuditTargetType; id: string; label: string | null } | null
+  metadata: Record<string, unknown> | null
+  ipAddress: string | null
+  userAgent: string | null
+  createdAt: string
+}

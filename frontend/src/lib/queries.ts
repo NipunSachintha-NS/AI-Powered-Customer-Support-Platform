@@ -8,6 +8,8 @@ import type { Role } from "@/types/auth"
 import type {
   Article,
   ArticleListItem,
+  AuditAction,
+  AuditLogEntry,
   ArticleStatus,
   KnowledgeSearchResult,
   OrgUser,
@@ -43,6 +45,7 @@ export const queryKeys = {
   article: (id: string) => ["articles", "detail", id] as const,
   knowledgeSearch: (q: string, limit: number, match: KeywordMatch) =>
     ["knowledge-search", q, limit, match] as const,
+  auditLogs: (filters: AuditFilters) => ["audit-logs", filters] as const,
 }
 
 export interface TicketFilters {
@@ -179,6 +182,26 @@ export function useStaff(enabled = true) {
       return groups.flat().sort((a, b) => a.firstName.localeCompare(b.firstName))
     },
     enabled,
+  })
+}
+
+export interface AuditFilters {
+  action?: AuditAction
+  actorId?: string
+  targetId?: string
+  /** ISO date-time: entries at or after it */
+  from?: string
+}
+
+/** The audit log, newest first. Admins only. */
+export function useAuditLogs(filters: AuditFilters) {
+  return useInfiniteQuery({
+    queryKey: queryKeys.auditLogs(filters),
+    queryFn: ({ pageParam }) =>
+      api<Page<AuditLogEntry>>(`/audit-logs${toQuery({ ...filters, cursor: pageParam, limit: 50 })}`),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    staleTime: 0,
   })
 }
 

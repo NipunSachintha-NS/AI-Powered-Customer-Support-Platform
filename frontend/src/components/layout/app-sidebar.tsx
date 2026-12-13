@@ -6,6 +6,7 @@ import {
   BookOpenIcon,
   LayoutDashboardIcon,
   LifeBuoyIcon,
+  ScrollTextIcon,
   SparklesIcon,
   TicketIcon,
   UserCogIcon,
@@ -44,6 +45,7 @@ const navItems: NavItem[] = [
   { href: "/knowledge", label: "Knowledge base", icon: BookOpenIcon, visible: isStaff },
   { href: "/teams", label: "Teams", icon: UsersRoundIcon, visible: isStaff },
   { href: "/users", label: "Users", icon: UserCogIcon, visible: isManager },
+  { href: "/audit", label: "Audit log", icon: ScrollTextIcon, visible: (role) => role === "ADMIN" },
 ]
 
 export function AppSidebar() {
