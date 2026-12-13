@@ -68,10 +68,16 @@ function setup(options: AppOptions = {}) {
     await waitIndexed(ctx.admin, Object.values(ctx.ids));
   });
 
-  const search = async (q: string, as = ctx.customer, limit?: number) => {
+  const search = async (
+    q: string,
+    as = ctx.customer,
+    limit?: number,
+    match?: 'all' | 'any',
+  ) => {
     const params = new URLSearchParams({
       q,
       ...(limit && { limit: String(limit) }),
+      ...(match && { match }),
     });
     const { body } = await app
       .get(as, `/api/knowledge/search?${params}`)
@@ -162,6 +168,9 @@ describe('Knowledge search (e2e)', () => {
       await t
         .get(t.customer, '/api/knowledge/search?q=refund&limit=50')
         .expect(400);
+      await t
+        .get(t.customer, '/api/knowledge/search?q=refund&match=some')
+        .expect(400);
       await t.http().get('/api/knowledge/search?q=refund').expect(401);
     });
   });
@@ -197,6 +206,15 @@ describe('Knowledge search (e2e)', () => {
     it('searches by keywords', async () => {
       const { mode, hits } = await t.search('refunds');
       expect(mode).toBe('keyword');
+      expect(hits.map((h) => h.articleId)).toEqual([t.ids.refund]);
+    });
+
+    it('can match any word, for text written in the customer’s own words', async () => {
+      const subject = 'how can I get my refund';
+      // "get" is in no article, so requiring every word finds nothing
+      expect((await t.search(subject)).hits).toEqual([]);
+
+      const { hits } = await t.search(subject, t.customer, 5, 'any');
       expect(hits.map((h) => h.articleId)).toEqual([t.ids.refund]);
     });
   });

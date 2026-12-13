@@ -21,6 +21,7 @@ export class KnowledgeSearchController {
       user.organizationId,
       query.q,
       query.limit,
+      { keywords: query.match },
     );
   }
 }

@@ -145,11 +145,17 @@ export class KnowledgeSearchService {
   }
 
   /** The best-matching articles, each with the snippet of its best chunk. */
-  async searchArticles(organizationId: string, query: string, limit: number) {
+  async searchArticles(
+    organizationId: string,
+    query: string,
+    limit: number,
+    options: { keywords?: 'all' | 'any' } = {},
+  ) {
     const { mode, hits } = await this.searchChunks(
       organizationId,
       query,
       limit * 4,
+      options,
     );
     const best = new Map<string, ChunkHit>();
     for (const hit of hits) {
