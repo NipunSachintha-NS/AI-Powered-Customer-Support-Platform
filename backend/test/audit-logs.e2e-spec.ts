@@ -223,6 +223,46 @@ describe('Audit log (e2e)', () => {
       expect(await byAction('USER_UPDATED')).toHaveLength(2);
     });
 
+    it('logs a rename that waited on a deactivation as a rename only', async () => {
+      // Another transaction deactivates the agent and holds the row lock
+      let release!: () => void;
+      let locked!: () => void;
+      const held = new Promise<void>((r) => (release = r));
+      const isLocked = new Promise<void>((r) => (locked = r));
+      const deactivation = prisma().$transaction(
+        async (tx) => {
+          await tx.$executeRaw`
+            UPDATE users SET is_active = false WHERE id = ${agent.id}::uuid`;
+          locked();
+          await held;
+        },
+        { timeout: 10_000 },
+      );
+      await isLocked;
+
+      const rename = patch(manager, `/api/users/${agent.id}`, {
+        firstName: 'Zed',
+      }).then((res) => res);
+      await eventually(async () => {
+        const [row] = await prisma().$queryRaw<{ waiting: bigint }[]>`
+          SELECT count(*) AS waiting FROM pg_stat_activity
+          WHERE wait_event_type = 'Lock' AND datname = current_database()`;
+        expect(Number(row!.waiting)).toBeGreaterThan(0);
+      }, 5_000);
+      release();
+      await deactivation;
+      expect((await rename).status).toBe(200);
+
+      // The rename saw the deactivated row: no second USER_DEACTIVATED
+      // credited to the manager, and the rename itself is logged
+      expect(await byAction('USER_DEACTIVATED')).toHaveLength(0);
+      const [entry] = await byAction('USER_UPDATED');
+      expect(entry).toMatchObject({
+        actor: { id: manager.id },
+        metadata: { to: expect.stringMatching(/^Zed /) },
+      });
+    });
+
     it('records a password change', async () => {
       await post(agent, '/api/users/me/password', {
         currentPassword: PASSWORD,

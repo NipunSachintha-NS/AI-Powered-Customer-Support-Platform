@@ -151,10 +151,12 @@ export class UsersService {
    *    applied one after the other, and the second sees no admin would be
    *    left. Not FOR UPDATE: that would also block foreign key checks on these
    *    rows (an admin writing a ticket event) and deadlock with ticket writes.
-   * 2. The user itself, by updating it. Ticket and team writes that reference
-   *    this user hold a FOR SHARE lock on it, so this waits for them and the
-   *    statements below see their tickets and memberships. Writes that come
-   *    later see the new role or active flag and are refused.
+   * 2. The user itself (FOR NO KEY UPDATE), before reading it: the role
+   *    checks and the audit entry's "from" values are then the ones this
+   *    update replaces, not a concurrent edit's. Ticket and team writes that
+   *    reference this user hold a FOR SHARE lock on it, so this waits for them
+   *    and the statements below see their tickets and memberships. Writes
+   *    that come later see the new role or active flag and are refused.
    * (A SERIALIZABLE snapshot would be taken too early to see those writes.)
    */
   async update(
@@ -181,10 +183,15 @@ export class UsersService {
             FOR NO KEY UPDATE`;
       }
 
-      const target = await tx.user.findFirst({
-        where: { id, organizationId: actor.organizationId },
-        select: { role: true, isActive: true, firstName: true, lastName: true },
-      });
+      const [target] = await tx.$queryRaw<
+        { role: Role; isActive: boolean; firstName: string; lastName: string }[]
+      >`
+          SELECT role, is_active AS "isActive",
+                 first_name AS "firstName", last_name AS "lastName"
+          FROM users
+          WHERE id = ${id}::uuid
+            AND organization_id = ${actor.organizationId}::uuid
+          FOR NO KEY UPDATE`;
       if (!target) throw new NotFoundException('User not found');
 
       this.assertCanManageRole(actor, target.role);
