@@ -1,12 +1,19 @@
 import { BullModule } from '@nestjs/bullmq';
-import { Module } from '@nestjs/common';
+import {
+  type MiddlewareConsumer,
+  Module,
+  type NestModule,
+  RequestMethod,
+} from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_FILTER } from '@nestjs/core';
 import { AiSetupModule } from './ai/ai-setup.module.js';
 import { AssistantModule } from './assistant/assistant.module.js';
+import { AuditModule } from './audit/audit.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { AiExceptionFilter } from './common/filters/ai-exception.filter.js';
 import { PrismaExceptionFilter } from './common/filters/prisma-exception.filter.js';
+import { RequestContextMiddleware } from './common/request-context.js';
 import { envSchema, type Env } from './config/env.schema.js';
 import { HealthController } from './health/health.controller.js';
 import { KnowledgeModule } from './knowledge/knowledge.module.js';
@@ -34,6 +41,7 @@ import { UsersModule } from './users/users.module.js';
     TicketsModule,
     KnowledgeModule,
     AssistantModule,
+    AuditModule,
   ],
   controllers: [HealthController],
   providers: [
@@ -41,4 +49,10 @@ import { UsersModule } from './users/users.module.js';
     { provide: APP_FILTER, useClass: AiExceptionFilter },
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer
+      .apply(RequestContextMiddleware)
+      .forRoutes({ path: '{*path}', method: RequestMethod.ALL });
+  }
+}

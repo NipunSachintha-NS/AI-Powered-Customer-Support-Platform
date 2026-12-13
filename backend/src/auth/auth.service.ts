@@ -1,10 +1,17 @@
 import {
   ConflictException,
   Injectable,
+  Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
-import { Prisma, Role } from '../generated/prisma/client.js';
+import {
+  AuditAction,
+  AuditTargetType,
+  Prisma,
+  Role,
+} from '../generated/prisma/client.js';
+import { AuditService } from '../audit/audit.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PasswordService } from './password.service.js';
 import { TokenService, type IssuedRefreshToken } from './token.service.js';
@@ -22,12 +29,21 @@ export interface AuthResult {
   refreshToken: IssuedRefreshToken;
 }
 
+const userTarget = (user: { id: string; email: string }) => ({
+  type: AuditTargetType.USER,
+  id: user.id,
+  label: user.email,
+});
+
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly passwords: PasswordService,
     private readonly tokens: TokenService,
+    private readonly audit: AuditService,
   ) {}
 
   /** Signs up a new company: creates the organization and its first ADMIN user. */
@@ -35,21 +51,34 @@ export class AuthService {
     const passwordHash = await this.passwords.hash(input.password);
 
     try {
-      const user = await this.prisma.user.create({
-        data: {
-          email: input.email,
-          passwordHash,
-          firstName: input.firstName,
-          lastName: input.lastName,
-          role: Role.ADMIN,
-          organization: {
-            create: {
-              name: input.organizationName,
-              slug: this.slugify(input.organizationName),
+      const user = await this.prisma.$transaction(async (tx) => {
+        const user = await tx.user.create({
+          data: {
+            email: input.email,
+            passwordHash,
+            firstName: input.firstName,
+            lastName: input.lastName,
+            role: Role.ADMIN,
+            organization: {
+              create: {
+                name: input.organizationName,
+                slug: this.slugify(input.organizationName),
+              },
             },
           },
-        },
-        select: authUserSelect,
+          select: authUserSelect,
+        });
+        await this.audit.record(tx, {
+          organizationId: user.organizationId,
+          actor: user,
+          action: AuditAction.ORGANIZATION_CREATED,
+          target: {
+            type: AuditTargetType.ORGANIZATION,
+            id: user.organizationId,
+            label: input.organizationName,
+          },
+        });
+        return user;
       });
       return this.createSession(user, meta);
     } catch (error) {
@@ -77,10 +106,19 @@ export class AuthService {
       input.password,
     );
     if (!user || !valid || !user.isActive) {
+      // Not awaited: the extra write would make a known email answer slower
+      // than an unknown one, and tell an attacker which accounts exist
+      if (user) this.recordFailedLogin(user, valid ? 'inactive' : 'password');
       throw new UnauthorizedException('Invalid email or password');
     }
 
     const { passwordHash: _passwordHash, ...authUser } = user;
+    await this.audit.record(this.prisma, {
+      organizationId: user.organizationId,
+      actor: user,
+      action: AuditAction.LOGIN_SUCCEEDED,
+      target: userTarget(user),
+    });
     return this.createSession(authUser, meta);
   }
 
@@ -101,6 +139,23 @@ export class AuthService {
       user: this.toAuthUser(user),
       refreshToken: { token: rotated.token, expiresAt: rotated.expiresAt },
     };
+  }
+
+  private recordFailedLogin(
+    user: AuthUser,
+    reason: 'password' | 'inactive',
+  ): void {
+    this.audit
+      .record(this.prisma, {
+        organizationId: user.organizationId,
+        actor: null,
+        action: AuditAction.LOGIN_FAILED,
+        target: userTarget(user),
+        metadata: { reason },
+      })
+      .catch((error: unknown) =>
+        this.logger.warn(`Could not record a failed sign-in: ${String(error)}`),
+      );
   }
 
   logout(rawToken: string): Promise<void> {

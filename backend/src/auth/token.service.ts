@@ -6,6 +6,12 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { AuditService } from '../audit/audit.service.js';
+import {
+  AuditAction,
+  AuditTargetType,
+  type Prisma,
+} from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { Env } from '../config/env.schema.js';
 import type { JwtPayload, RequestMeta } from './auth.types.js';
@@ -34,6 +40,7 @@ export class TokenService {
     private readonly jwt: JwtService,
     private readonly prisma: PrismaService,
     private readonly config: ConfigService<Env, true>,
+    private readonly audit: AuditService,
   ) {}
 
   get accessTokenTtlSeconds(): number {
@@ -78,7 +85,10 @@ export class TokenService {
       if (Date.now() - stored.usedAt.getTime() < REUSE_GRACE_MS) {
         throw new RefreshRaceException();
       }
-      await this.revokeFamily(stored.familyId);
+      await this.prisma.$transaction(async (tx) => {
+        await this.revokeFamily(stored.familyId, tx);
+        await this.recordReuse(tx, stored.userId);
+      });
       throw new UnauthorizedException('Refresh token reuse detected');
     }
     if (stored.expiresAt <= new Date()) {
@@ -159,8 +169,29 @@ export class TokenService {
     });
   }
 
-  private async revokeFamily(familyId: string): Promise<void> {
-    await this.prisma.refreshToken.updateMany({
+  /** Tells admins: someone may have copied this user's session. */
+  private async recordReuse(
+    tx: Prisma.TransactionClient,
+    userId: string,
+  ): Promise<void> {
+    const user = await tx.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true, organizationId: true },
+    });
+    if (!user) return;
+    await this.audit.record(tx, {
+      organizationId: user.organizationId,
+      actor: null,
+      action: AuditAction.SESSION_REUSE_DETECTED,
+      target: { type: AuditTargetType.USER, id: user.id, label: user.email },
+    });
+  }
+
+  private async revokeFamily(
+    familyId: string,
+    db: Pick<PrismaService, 'refreshToken'> = this.prisma,
+  ): Promise<void> {
+    await db.refreshToken.updateMany({
       where: { familyId, revokedAt: null },
       data: { revokedAt: new Date() },
     });

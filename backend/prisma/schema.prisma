@@ -28,10 +28,11 @@ model Organization {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  users    User[]
-  teams    Team[]
-  tickets  Ticket[]
-  articles Article[]
+  users     User[]
+  teams     Team[]
+  tickets   Ticket[]
+  articles  Article[]
+  auditLogs AuditLog[]
 
   @@map("organizations")
 }
@@ -327,4 +328,72 @@ model ArticleChunk {
   @@index([embedding])
   @@index([searchVector], type: Gin)
   @@map("article_chunks")
+}
+
+/// Security and administration actions recorded in the audit log.
+enum AuditAction {
+  ORGANIZATION_CREATED
+  LOGIN_SUCCEEDED
+  /// A known account, wrong password or deactivated. Unknown emails aren't logged: they have no organization.
+  LOGIN_FAILED
+  /// A spent refresh token was presented again: that sign-in's sessions were revoked
+  SESSION_REUSE_DETECTED
+  PASSWORD_CHANGED
+  USER_CREATED
+  /// Name changed by an admin or manager
+  USER_UPDATED
+  USER_ROLE_CHANGED
+  USER_DEACTIVATED
+  USER_REACTIVATED
+  TEAM_CREATED
+  TEAM_UPDATED
+  TEAM_DELETED
+  TEAM_MEMBER_ADDED
+  TEAM_MEMBER_REMOVED
+  ARTICLE_PUBLISHED
+  /// A published article's text changed: what customers read and AI answers use
+  ARTICLE_UPDATED
+  ARTICLE_UNPUBLISHED
+  ARTICLE_DELETED
+}
+
+enum AuditTargetType {
+  ORGANIZATION
+  USER
+  TEAM
+  ARTICLE
+}
+
+/// Who did what, when and from where. Append-only: a trigger rejects UPDATE.
+/// Entries are written in the same transaction as the change they describe,
+/// so a change that rolls back leaves no entry, and one that commits always has one.
+/// Ticket activity is not here: it has its own history in ticket_events.
+model AuditLog {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  /// No foreign keys to users, teams or articles: the entry outlives them.
+  /// Null: done by the system, or a failed sign-in.
+  actorId        String?          @map("actor_id") @db.Uuid
+  /// Snapshots, so the log stays true after renames and deletions
+  actorName      String?          @map("actor_name")
+  actorEmail     String?          @map("actor_email")
+  action         AuditAction
+  targetType     AuditTargetType? @map("target_type")
+  targetId       String?          @map("target_id") @db.Uuid
+  /// e.g. the user's email, the team's name, the article's title
+  targetLabel    String?          @map("target_label")
+  /// Details, e.g. { "from": "AGENT", "to": "MANAGER" }
+  metadata       Json?
+  ipAddress      String?          @map("ip_address")
+  userAgent      String?          @map("user_agent")
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  // Newest first inside the organization, optionally for one action, actor or target
+  @@index([organizationId, id])
+  @@index([organizationId, action, id])
+  @@index([organizationId, actorId, id])
+  @@index([organizationId, targetId, id])
+  @@map("audit_logs")
 }

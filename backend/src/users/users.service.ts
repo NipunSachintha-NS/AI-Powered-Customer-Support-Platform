@@ -7,11 +7,14 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import {
+  AuditAction,
+  AuditTargetType,
   Prisma,
   Role,
   TicketEventType,
   TicketStatus,
 } from '../generated/prisma/client.js';
+import { AuditService, type AuditEntry } from '../audit/audit.service.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { PasswordService } from '../auth/password.service.js';
 import { TokenService } from '../auth/token.service.js';
@@ -42,12 +45,22 @@ export type PublicUser = Prisma.UserGetPayload<{ select: typeof userSelect }>;
 /** Roles a MANAGER may create and manage. ADMIN manages everyone. */
 const MANAGER_MANAGEABLE: readonly Role[] = [Role.AGENT, Role.CUSTOMER];
 
+const userTarget = (user: { id: string; email: string }) => ({
+  type: AuditTargetType.USER,
+  id: user.id,
+  label: user.email,
+});
+
+const fullName = (user: { firstName: string; lastName: string }) =>
+  `${user.firstName} ${user.lastName}`;
+
 @Injectable()
 export class UsersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly passwords: PasswordService,
     private readonly tokens: TokenService,
+    private readonly audit: AuditService,
   ) {}
 
   /** Cursor pagination: UUIDv7 ids are time-ordered, so `id > cursor` is stable. */
@@ -96,16 +109,26 @@ export class UsersService {
     const passwordHash = await this.passwords.hash(input.password);
 
     try {
-      return await this.prisma.user.create({
-        data: {
-          email: input.email,
-          firstName: input.firstName,
-          lastName: input.lastName,
-          role: input.role,
-          passwordHash,
+      return await this.prisma.$transaction(async (tx) => {
+        const user = await tx.user.create({
+          data: {
+            email: input.email,
+            firstName: input.firstName,
+            lastName: input.lastName,
+            role: input.role,
+            passwordHash,
+            organizationId: actor.organizationId,
+          },
+          select: userSelect,
+        });
+        await this.audit.record(tx, {
           organizationId: actor.organizationId,
-        },
-        select: userSelect,
+          actor,
+          action: AuditAction.USER_CREATED,
+          target: userTarget(user),
+          metadata: { role: user.role },
+        });
+        return user;
       });
     } catch (error) {
       if (
@@ -158,7 +181,7 @@ export class UsersService {
 
       const target = await tx.user.findFirst({
         where: { id, organizationId: actor.organizationId },
-        select: { role: true },
+        select: { role: true, isActive: true, firstName: true, lastName: true },
       });
       if (!target) throw new NotFoundException('User not found');
 
@@ -197,11 +220,62 @@ export class UsersService {
       }
 
       // Someone who can no longer work tickets hands theirs back
-      if (input.isActive === false || input.role === Role.CUSTOMER) {
-        await this.releaseTickets(tx, actor, updated);
-      }
+      const ticketsReleased =
+        input.isActive === false || input.role === Role.CUSTOMER
+          ? await this.releaseTickets(tx, actor, updated)
+          : 0;
+
+      await this.audit.record(
+        tx,
+        ...this.describeUpdate(actor, target, updated, ticketsReleased),
+      );
       return updated;
     });
+  }
+
+  /** One audit entry per kind of change, so each can be filtered on. */
+  private describeUpdate(
+    actor: AuthUser,
+    before: Pick<PublicUser, 'role' | 'isActive' | 'firstName' | 'lastName'>,
+    after: PublicUser,
+    ticketsReleased: number,
+  ): AuditEntry[] {
+    const entry = (
+      action: AuditAction,
+      metadata?: Prisma.InputJsonObject,
+    ): AuditEntry => ({
+      organizationId: actor.organizationId,
+      actor,
+      action,
+      target: userTarget(after),
+      metadata,
+    });
+    const entries: AuditEntry[] = [];
+    if (fullName(before) !== fullName(after)) {
+      entries.push(
+        entry(AuditAction.USER_UPDATED, {
+          from: fullName(before),
+          to: fullName(after),
+        }),
+      );
+    }
+    if (before.role !== after.role) {
+      entries.push(
+        entry(AuditAction.USER_ROLE_CHANGED, {
+          from: before.role,
+          to: after.role,
+          ...(ticketsReleased > 0 && { ticketsReleased }),
+        }),
+      );
+    }
+    if (before.isActive !== after.isActive) {
+      entries.push(
+        after.isActive
+          ? entry(AuditAction.USER_REACTIVATED)
+          : entry(AuditAction.USER_DEACTIVATED, { ticketsReleased }),
+      );
+    }
+    return entries;
   }
 
   updateProfile(
@@ -237,6 +311,12 @@ export class UsersService {
         data: { passwordHash },
       });
       await this.tokens.revokeAllForUser(actor.id, tx);
+      await this.audit.record(tx, {
+        organizationId: actor.organizationId,
+        actor,
+        action: AuditAction.PASSWORD_CHANGED,
+        target: userTarget(actor),
+      });
     });
   }
 
@@ -253,23 +333,24 @@ export class UsersService {
     tx: Prisma.TransactionClient,
     actor: AuthUser,
     user: PublicUser,
-  ): Promise<void> {
+  ): Promise<number> {
     const tickets = await tx.ticket.updateManyAndReturn({
       where: { assigneeId: user.id, status: { not: TicketStatus.CLOSED } },
       data: { assigneeId: null },
       select: { id: true },
     });
-    if (tickets.length === 0) return;
+    if (tickets.length === 0) return 0;
 
     await tx.ticketEvent.createMany({
       data: tickets.map(({ id: ticketId }) => ({
         ticketId,
         actorId: actor.id,
         type: TicketEventType.ASSIGNEE_CHANGED,
-        fromValue: `${user.firstName} ${user.lastName}`,
+        fromValue: fullName(user),
         toValue: null,
       })),
     });
+    return tickets.length;
   }
 
   private assertCanManageRole(actor: AuthUser, role: Role): void {
