@@ -210,6 +210,15 @@ export function useArticle(id: string) {
  * Hybrid search over published articles. Keeps showing the previous results
  * while the next query loads, so the list doesn't flicker as people type.
  */
+/** Whether AI features are configured on the server. Doesn't change while it runs. */
+export function useAiStatus() {
+  return useQuery({
+    queryKey: ["ai-status"],
+    queryFn: () => api<{ enabled: boolean }>("/assistant/status"),
+    staleTime: Infinity,
+  })
+}
+
 /**
  * all: every word must match, for a search box. any: rank by shared words,
  * for text written in someone's own words, such as a ticket subject.

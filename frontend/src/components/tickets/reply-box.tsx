@@ -13,7 +13,7 @@ import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { api, ApiError } from "@/lib/api"
 import { statusLabels } from "@/lib/format"
-import { queryKeys } from "@/lib/queries"
+import { queryKeys, useAiStatus } from "@/lib/queries"
 import { statusTransitions } from "@/lib/tickets"
 import type { ReplySuggestion, Ticket, TicketMessage, TicketStatus } from "@/types/api"
 
@@ -33,6 +33,7 @@ interface ReplyBoxProps {
 
 export function ReplyBox({ ticket, staff }: ReplyBoxProps) {
   const queryClient = useQueryClient()
+  const ai = useAiStatus()
   const [body, setBody] = useState("")
   const [internal, setInternal] = useState(false)
   const [statusAfter, setStatusAfter] = useState<string>(KEEP)
@@ -179,7 +180,7 @@ export function ReplyBox({ ticket, staff }: ReplyBoxProps) {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         {staff ? (
           <div className="flex flex-wrap items-center gap-3">
-            {!asNote && (
+            {!asNote && ai.data?.enabled && (
               <Button
                 type="button"
                 variant="outline"
