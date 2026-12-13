@@ -3,7 +3,8 @@
 import { useState } from "react"
 import { cn } from "cn"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { Loader2Icon, LockIcon, SendIcon } from "lucide-react"
+import Link from "next/link"
+import { Loader2Icon, LockIcon, SendIcon, SparklesIcon, TriangleAlertIcon } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
@@ -14,9 +15,16 @@ import { api, ApiError } from "@/lib/api"
 import { statusLabels } from "@/lib/format"
 import { queryKeys } from "@/lib/queries"
 import { statusTransitions } from "@/lib/tickets"
-import type { Ticket, TicketMessage, TicketStatus } from "@/types/api"
+import type { ReplySuggestion, Ticket, TicketMessage, TicketStatus } from "@/types/api"
 
 const KEEP = "keep"
+
+function draftErrorMessage(error: Error): string {
+  if (!(error instanceof ApiError)) return "Could not reach the server. Please try again."
+  if (error.status === 429) return "Too many drafts in a short time. Wait a minute and try again."
+  if (error.status === 502) return "The AI answer couldn't be used. Please try again."
+  return error.message
+}
 
 interface ReplyBoxProps {
   ticket: Ticket
@@ -28,6 +36,8 @@ export function ReplyBox({ ticket, staff }: ReplyBoxProps) {
   const [body, setBody] = useState("")
   const [internal, setInternal] = useState(false)
   const [statusAfter, setStatusAfter] = useState<string>(KEEP)
+  // The last AI draft put in the box: its sources, and whether the knowledge base answered it
+  const [draft, setDraft] = useState<ReplySuggestion | null>(null)
 
   const closed = ticket.status === "CLOSED"
   // On a closed ticket staff can still leave internal notes
@@ -56,6 +66,7 @@ export function ReplyBox({ ticket, staff }: ReplyBoxProps) {
     },
     onSuccess: () => {
       setBody("")
+      setDraft(null)
       setStatusAfter(KEEP)
       toast.success(asNote ? "Note added" : "Reply sent")
     },
@@ -68,6 +79,27 @@ export function ReplyBox({ ticket, staff }: ReplyBoxProps) {
         queryClient.invalidateQueries({ queryKey: queryKeys.ticketMessages(ticket.id) }),
         queryClient.invalidateQueries({ queryKey: queryKeys.tickets }),
       ]),
+  })
+
+  const suggest = useMutation({
+    mutationFn: () => api<ReplySuggestion>(`/tickets/${ticket.id}/reply-suggestion`, { method: "POST" }),
+    onSuccess: (result) => {
+      const previous = body
+      setBody(result.reply)
+      setDraft(result)
+      if (previous.trim()) {
+        toast("Your text was replaced by the AI draft", {
+          action: {
+            label: "Undo",
+            onClick: () => {
+              setBody(previous)
+              setDraft(null)
+            },
+          },
+        })
+      }
+    },
+    onError: (error) => toast.error(draftErrorMessage(error)),
   })
 
   if (closed && !staff) {
@@ -95,13 +127,19 @@ export function ReplyBox({ ticket, staff }: ReplyBoxProps) {
       <Textarea
         id="reply"
         value={body}
-        onChange={(e) => setBody(e.target.value)}
+        onChange={(e) => {
+          setBody(e.target.value)
+          if (!e.target.value.trim()) setDraft(null)
+        }}
         onKeyDown={(e) => {
           // Ctrl/Cmd + Enter sends
-          if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && body.trim()) send.mutate()
+          if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey)) return
+          if (body.trim() && !send.isPending && !suggest.isPending) send.mutate()
         }}
-        rows={4}
+        rows={draft ? 8 : 4}
         maxLength={10_000}
+        readOnly={suggest.isPending}
+        aria-busy={suggest.isPending}
         placeholder={
           asNote
             ? "Write a note only your team can see…"
@@ -111,9 +149,48 @@ export function ReplyBox({ ticket, staff }: ReplyBoxProps) {
         }
         className="bg-background"
       />
+      {draft && !asNote && (
+        <div className="flex flex-col gap-1.5 text-xs">
+          {!draft.answered && (
+            <p className="flex items-start gap-1.5 text-amber-700 dark:text-amber-400">
+              <TriangleAlertIcon className="mt-px size-3.5 shrink-0" />
+              The knowledge base doesn&apos;t answer this, so the draft only acknowledges the question. Add the
+              answer before sending.
+            </p>
+          )}
+          <p className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-1">
+            <SparklesIcon className="size-3.5" />
+            {draft.sources.length > 0 ? "AI draft based on" : "AI draft. Review it before sending."}
+            {draft.sources.map((source, i) => (
+              <span key={i}>
+                <Link
+                  href={`/help/${source.articleId}`}
+                  target="_blank"
+                  className="text-foreground underline-offset-2 hover:underline"
+                >
+                  {source.heading}
+                </Link>
+                {i < draft.sources.length - 1 && ","}
+              </span>
+            ))}
+          </p>
+        </div>
+      )}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         {staff ? (
           <div className="flex flex-wrap items-center gap-3">
+            {!asNote && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => suggest.mutate()}
+                disabled={suggest.isPending || send.isPending}
+              >
+                {suggest.isPending ? <Loader2Icon className="animate-spin" /> : <SparklesIcon />}
+                {suggest.isPending ? "Drafting…" : "Draft with AI"}
+              </Button>
+            )}
             <div className="flex items-center gap-2">
               <Switch
                 id="internal"
@@ -142,15 +219,17 @@ export function ReplyBox({ ticket, staff }: ReplyBoxProps) {
         ) : (
           <span className="text-muted-foreground text-xs">Our team usually replies within a few hours.</span>
         )}
-        <Button type="submit" disabled={!body.trim() || send.isPending} className="sm:ml-auto">
+        <Button
+          type="submit"
+          disabled={!body.trim() || send.isPending || suggest.isPending}
+          className="sm:ml-auto"
+        >
           {send.isPending ? <Loader2Icon className="animate-spin" /> : <SendIcon />}
           {asNote ? "Add note" : "Send reply"}
         </Button>
       </div>
       {closed && staff && (
-        <p className="text-muted-foreground text-xs">
-          The ticket is closed: reopen it to reply to the customer.
-        </p>
+        <p className="text-muted-foreground text-xs">The ticket is closed: reopen it to reply to the customer.</p>
       )}
     </form>
   )
