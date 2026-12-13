@@ -102,3 +102,49 @@ export interface OrgUser {
   createdAt: string
   updatedAt: string
 }
+
+export type ArticleStatus = "DRAFT" | "PUBLISHED"
+/** Whether search and AI answers use the article's current text. Staff only. */
+export type IndexState = "INDEXED" | "PENDING" | "FAILED"
+
+export interface Article {
+  id: string
+  title: string
+  /** Markdown */
+  body: string
+  status: ArticleStatus
+  /** Sent back with every edit: a stale one is rejected with 409. */
+  version: number
+  publishedAt: string | null
+  createdAt: string
+  updatedAt: string
+  author: Person | null
+  /** Staff only; null for drafts. */
+  indexState?: IndexState | null
+}
+
+export type ArticleListItem = Omit<Article, "body"> & { excerpt: string }
+
+export interface KnowledgeHit {
+  articleId: string
+  title: string
+  /** "Article title › Section" */
+  heading: string
+  snippet: string
+  score: number
+  matchedBy: ("keyword" | "semantic")[]
+}
+
+export interface KnowledgeSearchResult {
+  /** keyword: AI is off or unavailable, so only exact words matched */
+  mode: "hybrid" | "keyword"
+  hits: KnowledgeHit[]
+}
+
+export interface ReplySuggestion {
+  reply: string
+  /** false: the knowledge base doesn't cover it, so the draft is a holding reply */
+  answered: boolean
+  sources: { articleId: string; title: string; heading: string }[]
+  searchMode: "hybrid" | "keyword"
+}

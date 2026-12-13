@@ -1,11 +1,15 @@
 "use client"
 
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { api, ApiError } from "@/lib/api"
 import { toQuery } from "@/lib/format"
 import type { Role } from "@/types/auth"
 import type {
+  Article,
+  ArticleListItem,
+  ArticleStatus,
+  KnowledgeSearchResult,
   OrgUser,
   Page,
   Team,
@@ -33,6 +37,11 @@ export const queryKeys = {
   users: ["users"] as const,
   userList: (filters: UserFilters) => ["users", "list", filters] as const,
   staff: ["users", "staff"] as const,
+  articles: ["articles"] as const,
+  articleList: (filters: ArticleFilters) => ["articles", "list", filters] as const,
+  article: (id: string) => ["articles", "detail", id] as const,
+  knowledgeSearch: (q: string, limit: number, match: KeywordMatch) =>
+    ["knowledge-search", q, limit, match] as const,
 }
 
 export interface TicketFilters {
@@ -166,5 +175,50 @@ export function useStaff(enabled = true) {
       return groups.flat().sort((a, b) => a.firstName.localeCompare(b.firstName))
     },
     enabled,
+  })
+}
+
+export interface ArticleFilters {
+  status?: ArticleStatus
+  search?: string
+}
+
+export function useArticleList(filters: ArticleFilters) {
+  return useInfiniteQuery({
+    queryKey: queryKeys.articleList(filters),
+    queryFn: ({ pageParam }) =>
+      api<Page<ArticleListItem>>(`/articles${toQuery({ ...filters, cursor: pageParam, limit: 20 })}`),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+  })
+}
+
+/** Polls while the article is being indexed, so "Updating search…" turns into "Indexed". */
+export function useArticle(id: string) {
+  return useQuery({
+    queryKey: queryKeys.article(id),
+    queryFn: () => api<Article>(`/articles/${id}`),
+    refetchInterval: (query) => (query.state.data?.indexState === "PENDING" ? 2_000 : false),
+  })
+}
+
+/**
+ * Hybrid search over published articles. Keeps showing the previous results
+ * while the next query loads, so the list doesn't flicker as people type.
+ */
+/**
+ * all: every word must match, for a search box. any: rank by shared words,
+ * for text written in someone's own words, such as a ticket subject.
+ */
+export type KeywordMatch = "all" | "any"
+
+export function useKnowledgeSearch(q: string, limit = 5, match: KeywordMatch = "all") {
+  const query = q.trim()
+  return useQuery({
+    queryKey: queryKeys.knowledgeSearch(query, limit, match),
+    queryFn: () => api<KnowledgeSearchResult>(`/knowledge/search${toQuery({ q: query, limit, match })}`),
+    enabled: query.length >= 2,
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
   })
 }
