@@ -1,0 +1,24 @@
+/* Chart roles (see the dataviz palette): written against roles, not hex */
+.viz-root {
+  --viz-surface: var(--card);
+  --viz-text: #191919;
+  --viz-text-secondary: #666666;
+  --viz-grid: #e7e7e7;
+  --viz-axis: #c2c2c2;
+  --viz-series-1: #257de0;
+  --viz-series-2: #f47230;
+  --viz-track: #cce3fd;
+  --viz-good: #006c10;
+  --viz-bad: #c42b2c;
+}
+.dark .viz-root {
+  --viz-text: #efefef;
+  --viz-text-secondary: #9c9c9c;
+  --viz-grid: #303030;
+  --viz-axis: #474747;
+  --viz-series-1: #338ced;
+  --viz-series-2: #e76624;
+  --viz-track: #1757ac;
+  --viz-good: #53c556;
+  --viz-bad: #eb6263;
+}

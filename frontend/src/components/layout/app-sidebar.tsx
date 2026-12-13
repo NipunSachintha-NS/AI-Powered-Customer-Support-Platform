@@ -4,6 +4,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import {
   BookOpenIcon,
+  ChartColumnIcon,
   LayoutDashboardIcon,
   LifeBuoyIcon,
   ScrollTextIcon,
@@ -41,6 +42,7 @@ interface NavItem {
 const navItems: NavItem[] = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboardIcon, visible: () => true },
   { href: "/tickets", label: "Tickets", icon: TicketIcon, visible: () => true },
+  { href: "/analytics", label: "Analytics", icon: ChartColumnIcon, visible: isManager },
   { href: "/help", label: "Help center", icon: LifeBuoyIcon, visible: (role) => role === "CUSTOMER" },
   { href: "/knowledge", label: "Knowledge base", icon: BookOpenIcon, visible: isStaff },
   { href: "/teams", label: "Teams", icon: UsersRoundIcon, visible: isStaff },
