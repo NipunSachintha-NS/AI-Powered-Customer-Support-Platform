@@ -26,7 +26,10 @@ export function aiModuleOptions(
     models: {
       default: {
         model: openai(config.get('OPENAI_CHAT_MODEL', { infer: true })),
-        maxOutputTokens: 1_000,
+        // GPT-5 models reason before answering, and reasoning counts as
+        // output: low effort keeps drafts fast and cheap, the cap leaves room
+        maxOutputTokens: 4_000,
+        providerOptions: { openai: { reasoningEffort: 'low' } },
       },
     },
     defaults: { timeout: '30s', retry: { attempts: 3 } },

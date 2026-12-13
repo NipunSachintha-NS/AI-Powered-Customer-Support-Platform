@@ -65,12 +65,22 @@ export class KnowledgeSearchService {
     private readonly settings: AiSettings,
   ) {}
 
-  /** The best-matching chunks: what an AI answer is grounded in. */
+  /**
+   * The best-matching chunks: what an AI answer is grounded in.
+   * `keywords: 'all'` (default) matches chunks with every word, which suits a
+   * short query typed in a search box. 'any' ranks chunks by how many words
+   * they share, which suits a long text such as a ticket.
+   */
   async searchChunks(
     organizationId: string,
     query: string,
     limit: number,
+    { keywords = 'all' }: { keywords?: 'all' | 'any' } = {},
   ): Promise<SearchResult<ChunkHit>> {
+    const tsquery =
+      keywords === 'all'
+        ? Prisma.sql`websearch_to_tsquery('english', ${query})`
+        : Prisma.sql`replace(plainto_tsquery('english', ${query})::text, '&', '|')::tsquery`;
     const vector = await this.embedQuery(query);
     const semantic = vector
       ? Prisma.sql`
@@ -90,10 +100,10 @@ export class KnowledgeSearchService {
       WITH keyword AS (
         SELECT id, row_number() OVER (ORDER BY score DESC, id) AS rank
         FROM (
-          SELECT c.id, ts_rank_cd(c.search_vector, q) AS score
-          FROM article_chunks c, websearch_to_tsquery('english', ${query}) q
+          SELECT c.id, ts_rank_cd(c.search_vector, query.q) AS score
+          FROM article_chunks c, (SELECT ${tsquery} AS q) query
           WHERE c.organization_id = ${organizationId}::uuid
-            AND c.search_vector @@ q
+            AND c.search_vector @@ query.q
           ORDER BY score DESC
           LIMIT ${CANDIDATES}
         ) matches

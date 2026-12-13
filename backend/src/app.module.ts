@@ -3,7 +3,9 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_FILTER } from '@nestjs/core';
 import { AiSetupModule } from './ai/ai-setup.module.js';
+import { AssistantModule } from './assistant/assistant.module.js';
 import { AuthModule } from './auth/auth.module.js';
+import { AiExceptionFilter } from './common/filters/ai-exception.filter.js';
 import { PrismaExceptionFilter } from './common/filters/prisma-exception.filter.js';
 import { envSchema, type Env } from './config/env.schema.js';
 import { HealthController } from './health/health.controller.js';
@@ -31,8 +33,12 @@ import { UsersModule } from './users/users.module.js';
     TeamsModule,
     TicketsModule,
     KnowledgeModule,
+    AssistantModule,
   ],
   controllers: [HealthController],
-  providers: [{ provide: APP_FILTER, useClass: PrismaExceptionFilter }],
+  providers: [
+    { provide: APP_FILTER, useClass: PrismaExceptionFilter },
+    { provide: APP_FILTER, useClass: AiExceptionFilter },
+  ],
 })
 export class AppModule {}
