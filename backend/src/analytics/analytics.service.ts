@@ -307,7 +307,7 @@ export class AnalyticsService {
         JOIN staff s ON s.id = m.author_id
         WHERE t.organization_id = ${org}::uuid AND NOT m.is_internal
           AND t.created_at >= ${range.start} AND t.created_at < ${range.end} ${team}
-        ORDER BY m.ticket_id, m.id
+        ORDER BY m.ticket_id, m.created_at, m.id
       ), first_reply_stats AS (
         SELECT author_id, count(*)::int AS n,
                percentile_cont(0.5) WITHIN GROUP (ORDER BY wait) AS p50
