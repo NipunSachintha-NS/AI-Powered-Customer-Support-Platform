@@ -173,6 +173,9 @@ model Ticket {
   @@index([organizationId, status, id])
   @@index([organizationId, assigneeId, id])
   @@index([organizationId, category, id])
+  // Analytics: tickets created or resolved in a date range
+  @@index([organizationId, createdAt])
+  @@index([organizationId, resolvedAt])
   @@index([customerId, id])
   @@index([assigneeId])
   @@index([teamId])

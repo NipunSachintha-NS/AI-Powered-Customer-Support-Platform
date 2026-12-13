@@ -8,6 +8,7 @@ import {
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_FILTER } from '@nestjs/core';
 import { AiSetupModule } from './ai/ai-setup.module.js';
+import { AnalyticsModule } from './analytics/analytics.module.js';
 import { AssistantModule } from './assistant/assistant.module.js';
 import { AuditModule } from './audit/audit.module.js';
 import { AuthModule } from './auth/auth.module.js';
@@ -44,6 +45,7 @@ import { UsersModule } from './users/users.module.js';
     AssistantModule,
     AuditModule,
     NotificationsModule,
+    AnalyticsModule,
   ],
   controllers: [HealthController],
   providers: [
