@@ -1,0 +1,40 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Post,
+} from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import { AiSettings } from '../ai/ai-settings.js';
+import type { AuthUser } from '../auth/auth.types.js';
+import { CurrentUser } from '../common/decorators/current-user.decorator.js';
+import { askSchema, type AskInput } from './help-assistant.schemas.js';
+import { HelpAssistantService } from './help-assistant.service.js';
+
+/** Open to everyone signed in: it only uses published articles. */
+@Controller('assistant')
+export class HelpAssistantController {
+  constructor(
+    private readonly assistant: HelpAssistantService,
+    private readonly settings: AiSettings,
+  ) {}
+
+  /** Whether AI features are on, so the UI can hide them when they're not. */
+  @Get('status')
+  status() {
+    return { enabled: this.settings.enabled };
+  }
+
+  /** Answers a question from the help articles. Each call costs tokens: 20/min per user. */
+  @Post('ask')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  ask(
+    @CurrentUser() user: AuthUser,
+    @Body({ schema: askSchema }) body: AskInput,
+  ) {
+    return this.assistant.ask(user, body);
+  }
+}
