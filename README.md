@@ -4,7 +4,7 @@
 
 ResolveAI is a multi-tenant customer support platform. Companies manage support tickets and teams, and an AI assistant answers common questions using the company's own documentation (RAG).
 
-> **Status:** Phases 1 to 4 are complete: authentication, users, tickets and teams; the knowledge base with hybrid search, a help center with an AI assistant, AI reply drafts and AI ticket triage; then real-time notifications over WebSockets, an analytics dashboard and an audit log. See the [roadmap](#roadmap).
+> **Status:** Phases 1 to 5 are complete: authentication, users, tickets and teams; the knowledge base with hybrid search, a help center with an AI assistant, AI reply drafts and AI ticket triage; then real-time notifications over WebSockets, an analytics dashboard and an audit log; and finally PDF import, AI conversation summaries, streamed answers, a production Docker stack and CI. See the [roadmap](#roadmap).
 
 ## Tech stack
 
@@ -308,7 +308,7 @@ The real-time tests start the app on a random port and connect with `socket.io-c
   - [x] Append-only audit log and the admin audit page
   - [x] Notifications pushed over WebSockets (Socket.IO, Redis adapter), the bell and live updates
   - [x] Analytics dashboard, including how often staff override AI triage, and demo data
-- [ ] **Phase 5: Finish and ship.**
+- [x] **Phase 5: Finish and ship.**
   - [x] Import PDFs as articles, keeping their headings, lists and tables
   - [x] AI conversation summaries on tickets
   - [x] Help assistant answers streamed as they are written
