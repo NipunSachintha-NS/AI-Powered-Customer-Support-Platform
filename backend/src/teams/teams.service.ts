@@ -16,6 +16,7 @@ import type { AuthUser } from '../auth/auth.types.js';
 import { isPrismaError, PrismaCode } from '../common/prisma-errors.js';
 import { isStaff } from '../common/roles.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { RealtimeService } from '../realtime/realtime.service.js';
 import type { CreateTeamInput, UpdateTeamInput } from './teams.schemas.js';
 
 const teamSelect = {
@@ -69,6 +70,7 @@ export class TeamsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly realtime: RealtimeService,
   ) {}
 
   /** Organizations have a handful of teams, so this list isn't paginated. */
@@ -175,7 +177,7 @@ export class TeamsService {
    * later ones find the team gone.
    */
   async remove(actor: AuthUser, id: string): Promise<void> {
-    await this.prisma.$transaction(async (tx) => {
+    const unrouted = await this.prisma.$transaction(async (tx) => {
       const [team] = await tx.$queryRaw<{ name: string }[]>`
         SELECT name FROM teams
         WHERE id = ${id}::uuid AND organization_id = ${actor.organizationId}::uuid
@@ -206,7 +208,10 @@ export class TeamsService {
         target: teamTarget({ id, name: team.name }),
         metadata: { ticketsUnrouted: tickets.length },
       });
+      return tickets.length;
     });
+    // Staff only: customers don't see which team has their ticket
+    if (unrouted > 0) this.realtime.ticketsChanged(actor.organizationId);
   }
 
   /**

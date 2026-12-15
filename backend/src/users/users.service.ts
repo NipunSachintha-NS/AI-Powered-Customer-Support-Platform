@@ -173,7 +173,7 @@ export class UsersService {
     const changesAccess =
       input.role !== undefined || input.isActive !== undefined;
 
-    const updated = await this.prisma.$transaction(async (tx) => {
+    const { user, released } = await this.prisma.$transaction(async (tx) => {
       if (changesAccess) {
         await tx.$queryRaw`
             SELECT id FROM users
@@ -229,10 +229,10 @@ export class UsersService {
       }
 
       // Someone who can no longer work tickets hands theirs back
-      const ticketsReleased =
+      const released =
         input.isActive === false || input.role === Role.CUSTOMER
           ? await this.releaseTickets(tx, actor, updated)
-          : 0;
+          : [];
 
       // A demoted user's notifications go too: they may quote internal
       // notes. After the release, which waits for ticket writes in progress,
@@ -243,15 +243,23 @@ export class UsersService {
 
       await this.audit.record(
         tx,
-        ...this.describeUpdate(actor, target, updated, ticketsReleased),
+        ...this.describeUpdate(actor, target, updated, released.length),
       );
-      return updated;
+      return { user: updated, released };
     });
 
     // Open sockets were authorized for the old role or an active account:
     // close them, and the client reconnects under the new rules (or can't)
     if (changesAccess) this.realtime.disconnectUser(id);
-    return updated;
+    // The released tickets are unassigned in everyone's lists now. Customers
+    // see who handles their ticket, so theirs are told too.
+    if (released.length > 0) {
+      this.realtime.ticketsChanged(
+        actor.organizationId,
+        released.map((ticket) => ticket.customerId),
+      );
+    }
+    return user;
   }
 
   /** One audit entry per kind of change, so each can be filtered on. */
@@ -354,13 +362,13 @@ export class UsersService {
     tx: Prisma.TransactionClient,
     actor: AuthUser,
     user: PublicUser,
-  ): Promise<number> {
+  ): Promise<{ id: string; customerId: string }[]> {
     const tickets = await tx.ticket.updateManyAndReturn({
       where: { assigneeId: user.id, status: { not: TicketStatus.CLOSED } },
       data: { assigneeId: null },
-      select: { id: true },
+      select: { id: true, customerId: true },
     });
-    if (tickets.length === 0) return 0;
+    if (tickets.length === 0) return [];
 
     await tx.ticketEvent.createMany({
       data: tickets.map(({ id: ticketId }) => ({
@@ -371,7 +379,7 @@ export class UsersService {
         toValue: null,
       })),
     });
-    return tickets.length;
+    return tickets;
   }
 
   private assertCanManageRole(actor: AuthUser, role: Role): void {

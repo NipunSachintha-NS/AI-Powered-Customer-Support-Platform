@@ -42,6 +42,23 @@ export class RealtimeService {
     });
   }
 
+  /**
+   * One event for a bulk change (an agent's tickets released, a team
+   * deleted). It carries no ids: there may be thousands, and clients only
+   * need to refetch what they show. `customerIds` are the customers who can
+   * see the change; leave them out when only staff can.
+   */
+  ticketsChanged(organizationId: string, customerIds: string[] = []): void {
+    this.emit((server) =>
+      server
+        .to([
+          staffRoom(organizationId),
+          ...new Set(customerIds.map((id) => userRoom(id))),
+        ])
+        .emit('tickets.changed'),
+    );
+  }
+
   notificationsRead(userId: string): void {
     this.emit((server) =>
       server.to(userRoom(userId)).emit('notifications.read'),

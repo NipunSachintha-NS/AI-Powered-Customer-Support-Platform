@@ -118,6 +118,13 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       refreshLists()
     })
 
+    // A bulk change (an agent's tickets released, a team deleted): any ticket
+    // on screen may be affected
+    socket.on("tickets.changed", () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.tickets })
+      void queryClient.invalidateQueries({ queryKey: ["analytics"] })
+    })
+
     socket.on("notification", (notification: AppNotification) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.notifications })
       // Already looking at that ticket: the page updates itself, and it's read

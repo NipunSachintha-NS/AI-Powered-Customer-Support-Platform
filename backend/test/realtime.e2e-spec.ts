@@ -5,9 +5,8 @@ import { useApp, type Session } from './support/harness.js';
 const settle = (ms = 300) => new Promise((r) => setTimeout(r, ms));
 
 describe('Realtime events (e2e)', () => {
-  const { baseUrl, prisma, registerOrg, makeUser, get, post, patch } = useApp({
-    listen: true,
-  });
+  const { baseUrl, prisma, registerOrg, makeUser, get, post, patch, del } =
+    useApp({ listen: true });
 
   let admin: Session;
   let agent: Session;
@@ -21,7 +20,12 @@ describe('Realtime events (e2e)', () => {
     events: { name: string; payload: unknown }[];
   }
 
-  const EVENTS = ['notification', 'ticket.changed', 'notifications.read'];
+  const EVENTS = [
+    'notification',
+    'ticket.changed',
+    'tickets.changed',
+    'notifications.read',
+  ];
 
   const open = (token: string): Socket => {
     const socket = io(baseUrl(), {
@@ -213,6 +217,77 @@ describe('Realtime events (e2e)', () => {
       await post(customer, '/api/notifications/read', {}).expect(200);
       await settle();
       expect(count(second, 'notifications.read')).toBe(1);
+    });
+  });
+
+  describe('bulk ticket changes', () => {
+    const openTicket = async (by: Session, subject: string): Promise<string> =>
+      (
+        await post(by, '/api/tickets', {
+          subject,
+          description: 'Details',
+        }).expect(201)
+      ).body.id;
+
+    const assign = (id: string, fields: object) =>
+      patch(admin, `/api/tickets/${id}`, fields).expect(200);
+
+    it.each([
+      ['deactivated', { isActive: false }],
+      ['demoted to customer', { role: 'CUSTOMER' }],
+    ])(
+      'tells staff and the affected customers once when an agent is %s',
+      async (_, change) => {
+        const second = await openTicket(customer, 'Second ticket');
+        await assign(ticketId, { assigneeId: agent.id });
+        await assign(second, { assigneeId: agent.id });
+        const bystander = await makeUser(admin, 'CUSTOMER');
+        await openTicket(bystander, 'Not assigned to the agent');
+        const staff = await connect(admin.token);
+        const mine = await connect(customer.token);
+        const other = await connect(bystander.token);
+
+        await patch(admin, `/api/users/${agent.id}`, change).expect(200);
+
+        await next(staff, 'tickets.changed');
+        await next(mine, 'tickets.changed');
+        await settle();
+        expect(count(staff, 'tickets.changed')).toBe(1);
+        expect(count(mine, 'tickets.changed')).toBe(1);
+        expect(other.events).toEqual([]);
+      },
+    );
+
+    it('tells only staff when a deleted team leaves tickets behind', async () => {
+      const { body: team } = await post(admin, '/api/teams', {
+        name: 'Billing',
+      }).expect(201);
+      await assign(ticketId, { teamId: team.id });
+      const staff = await connect(agent.token);
+      const mine = await connect(customer.token);
+      const outsider = await connect((await registerOrg('Other')).token);
+
+      await del(admin, `/api/teams/${team.id}`).expect(204);
+
+      await next(staff, 'tickets.changed');
+      await settle();
+      expect(mine.events).toEqual([]);
+      expect(outsider.events).toEqual([]);
+    });
+
+    it('says nothing when no ticket changed', async () => {
+      const { body: team } = await post(admin, '/api/teams', {
+        name: 'Empty',
+      }).expect(201);
+      const staff = await connect(admin.token);
+
+      await del(admin, `/api/teams/${team.id}`).expect(204);
+      await patch(admin, `/api/users/${agent.id}`, { isActive: false }).expect(
+        200,
+      );
+
+      await settle();
+      expect(staff.events).toEqual([]);
     });
   });
 

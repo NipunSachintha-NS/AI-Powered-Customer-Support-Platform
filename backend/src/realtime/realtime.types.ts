@@ -7,6 +7,8 @@ export interface ServerToClientEvents {
   notification: (notification: NotificationDto) => void;
   /** Something about this ticket changed: refetch it if it's on screen */
   'ticket.changed': (payload: { ticketId: string }) => void;
+  /** Many tickets changed at once: refetch the tickets on screen */
+  'tickets.changed': () => void;
   /** Notifications were marked read (maybe in another tab): refresh the badge */
   'notifications.read': () => void;
 }
