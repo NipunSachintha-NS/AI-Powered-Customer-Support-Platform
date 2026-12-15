@@ -11,10 +11,6 @@ import { queryKeys } from "@/lib/queries"
 import { realtimeStatus } from "@/lib/realtime-status"
 import type { AppNotification } from "@/types/api"
 
-const apiUrl = new URL(API_URL)
-/** Socket.IO is served under the API's path: http://host/api -> /api/socket.io */
-const SOCKET_PATH = `${apiUrl.pathname.replace(/\/$/, "")}/socket.io`
-
 /** Lists and counts change often in a busy team: refetch them at most once a second. */
 const LIST_REFRESH_MS = 1000
 /** Reconnecting after the server refused or closed the socket: 1s, 2s, 4s... up to 30s, with jitter. */
@@ -51,8 +47,10 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const invalidateNotifications = () => queryClient.invalidateQueries({ queryKey: queryKeys.notifications })
+    const apiUrl = new URL(API_URL, window.location.origin)
     const socket = io(apiUrl.origin, {
-      path: SOCKET_PATH,
+      // Served under the API's path: http://host/api -> /api/socket.io
+      path: `${apiUrl.pathname.replace(/\/$/, "")}/socket.io`,
       // No long-polling: it would need sticky sessions behind a load balancer
       transports: ["websocket"],
       auth: (send) => send({ token: getAccessToken() }),

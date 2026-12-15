@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_FILTER } from '@nestjs/core';
+import { TerminusModule } from '@nestjs/terminus';
 import { AiSetupModule } from './ai/ai-setup.module.js';
 import { AnalyticsModule } from './analytics/analytics.module.js';
 import { AssistantModule } from './assistant/assistant.module.js';
@@ -35,6 +36,7 @@ import { UsersModule } from './users/users.module.js';
         connection: { url: config.get('REDIS_URL', { infer: true }) },
       }),
     }),
+    TerminusModule,
     AiSetupModule,
     AuthModule,
     RateLimitModule, // after AuthModule, so limits are per user when signed in

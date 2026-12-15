@@ -1,0 +1,16 @@
+# Secrets stay out of images: containers get them as environment variables
+.env
+.env.*
+
+node_modules
+dist
+coverage
+test
+src/generated
+*.tsbuildinfo
+*.log
+.agents
+.claude
+*.md
+Dockerfile
+.dockerignore

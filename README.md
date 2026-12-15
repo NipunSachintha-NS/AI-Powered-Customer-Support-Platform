@@ -16,7 +16,7 @@ ResolveAI is a multi-tenant customer support platform. Companies manage support 
 | Auth | JWT access tokens + rotating refresh tokens, Argon2id |
 | AI | OpenAI through `@nestjs/ai`: `text-embedding-3-small` embeddings, `gpt-5.4-mini` for drafts |
 | Testing | Vitest + Supertest (e2e against a real Postgres test database) |
-| Infrastructure | Docker Compose |
+| Infrastructure | Docker (multi-stage images), Docker Compose, Caddy reverse proxy with automatic HTTPS |
 
 ## Architecture
 
@@ -49,7 +49,8 @@ resolve-ai/
 │   │   ├── config/           Zod-validated environment
 │   │   └── common/           Decorators, middleware
 │   └── test/                 End-to-end tests
-└── docker-compose.yml        PostgreSQL (pgvector) and Redis
+├── deploy/                   Production stack: compose file, Caddy, settings
+└── docker-compose.yml        PostgreSQL (pgvector) and Redis for development
 ```
 
 ### Multi-tenancy
@@ -195,11 +196,39 @@ npm run db:seed        # stop start:dev first: both build into dist/
 
 This creates the **Acme** workspace with 90 days of tickets, replies, AI triage and staff overrides, so the analytics dashboard has something to show. Running it again resets that workspace only. Sign in with password `password123` as `ada@acme.test` (admin), `mia@acme.test` (manager), `grace@acme.test` (agent) or `cara@acme.test` (customer). It refuses to run with `NODE_ENV=production`.
 
+## Deployment
+
+The whole app runs from one compose file, with nothing but Docker installed:
+
+```bash
+cd deploy
+cp .env.example .env      # then fill in the two secrets (the file says how)
+docker compose up -d --build
+```
+
+Open http://localhost:8080. On a server, point your domain at it and set `PUBLIC_URL=https://support.example.com` and `HTTP_PORT=80` in `deploy/.env`: Caddy gets and renews the certificate by itself.
+
+```mermaid
+flowchart LR
+    B[Browser] -->|HTTP, WebSocket| C[Caddy<br/>the only open port]
+    C -->|/api/*| A[NestJS API<br/>and workers]
+    C -->|everything else| W[Next.js]
+    A --> P[(PostgreSQL<br/>pgvector)]
+    A --> R[(Redis)]
+    M[migrate<br/>runs once, then exits] --> P
+```
+
+- **One address:** the web app and the API share an origin, so cookies and WebSockets need no cross-site setup, and one web image works on any domain.
+- **Migrations are a release step:** a one-off container applies them, and the API starts only after it succeeds.
+- **Images** are multi-stage and run as a non-root user. `.env` files are excluded from the build, so no secret ends up in a layer; compose refuses to start while one is missing.
+- **Health:** `/api/health` says the process is up, `/api/health/ready` that Postgres answers. Redis isn't part of it on purpose: without it tickets still work, while live updates and AI triage wait. Logs are JSON, one object per line.
+- **Limits to know about:** rate-limit counters live in the API's memory, so running several API instances needs a shared store for them first. Back up the `postgres_data` volume. Over plain HTTP, sign-in works on `localhost` only (in Chrome, Edge and Firefox), because the session cookie is marked `Secure`.
+
 ## API overview
 
 | Method | Endpoint | Access |
 | --- | --- | --- |
-| `GET` | `/api/health` | Public |
+| `GET` | `/api/health`, `/api/health/ready` | Public: the process is up; it can serve requests |
 | `POST` | `/api/auth/register` | Public: creates an organization and its admin |
 | `POST` | `/api/auth/login` | Public |
 | `POST` | `/api/auth/refresh` | Refresh cookie |
@@ -279,6 +308,6 @@ The real-time tests start the app on a random port and connect with `socket.io-c
   - [x] Import PDFs as articles, keeping their headings, lists and tables
   - [x] AI conversation summaries on tickets
   - [x] Help assistant answers streamed as they are written
-  - [ ] Docker images and a one-command production stack
+  - [x] Docker images and a one-command production stack
   - [ ] Continuous integration with GitHub Actions
 - [ ] **Later:** per-tenant partitioning of the vector index.

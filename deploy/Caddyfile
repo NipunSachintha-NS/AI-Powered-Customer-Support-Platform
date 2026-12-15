@@ -1,0 +1,30 @@
+# One address for the web app and the API, so cookies and WebSockets need no
+# cross-site setup. With an https:// address, Caddy gets and renews the
+# certificate by itself.
+{$PUBLIC_URL} {
+	encode
+
+	handle /api/* {
+		reverse_proxy api:4000 {
+			transport http {
+				# Shorter than the servers' own 65 s, so a connection is never
+				# reused just as the other side closes it
+				keepalive 60s
+			}
+		}
+	}
+
+	handle {
+		# The API sets its own security headers
+		header {
+			X-Content-Type-Options nosniff
+			X-Frame-Options DENY
+			Referrer-Policy strict-origin-when-cross-origin
+		}
+		reverse_proxy web:3000 {
+			transport http {
+				keepalive 60s
+			}
+		}
+	}
+}

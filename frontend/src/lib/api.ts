@@ -1,6 +1,7 @@
 import type { AuthResponse } from "@/types/auth"
 import { readNdjson } from "./ndjson"
 
+/** Absolute in development; just a path ("/api") where one proxy serves both, as in deploy/. */
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api"
 
 /** Error thrown for any non-2xx API response, carrying the server's message. */

@@ -1,0 +1,13 @@
+# Secrets and local settings stay out of images
+.env
+.env.*
+
+node_modules
+.next
+out
+coverage
+*.tsbuildinfo
+*.log
+*.md
+Dockerfile
+.dockerignore
