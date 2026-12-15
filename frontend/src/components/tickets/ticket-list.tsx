@@ -9,16 +9,10 @@ import { PageHeader } from "@/components/layout/page-header"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { LinkButton } from "@/components/ui/link-button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useDebouncedValue } from "@/hooks/use-debounced-value"
 import { categoryLabels, fullName, isManager, isStaff, priorityLabels, timeAgo } from "@/lib/format"
@@ -82,8 +76,7 @@ export function TicketList() {
     category: category === "all" ? undefined : category,
     search: debouncedSearch || undefined,
   }
-  const { data, error, isPending, fetchNextPage, hasNextPage, isFetchingNextPage } =
-    useTicketList(filters)
+  const { data, error, isPending, fetchNextPage, hasNextPage, isFetchingNextPage } = useTicketList(filters)
 
   if (!user) return null
   const staff = isStaff(user.role)
@@ -97,16 +90,14 @@ export function TicketList() {
       <PageHeader
         title={staff ? "Tickets" : "My tickets"}
         description={
-          staff
-            ? "Every support request in your organization."
-            : "Your support requests and their status."
+          staff ? "Every support request in your organization." : "Your support requests and their status."
         }
         actions={
           canCreate && (
-            <Button nativeButton={false} render={<Link href="/tickets/new" />}>
+            <LinkButton href="/tickets/new">
               <PlusIcon />
               New ticket
-            </Button>
+            </LinkButton>
           )
         }
       />
@@ -285,16 +276,14 @@ function EmptyState({ filtered, canCreate }: { filtered: boolean; canCreate: boo
           {filtered ? "No tickets match these filters" : "No tickets yet"}
         </p>
         <p className="text-sm">
-          {filtered
-            ? "Try another tab or clear the search."
-            : "New support requests will show up here."}
+          {filtered ? "Try another tab or clear the search." : "New support requests will show up here."}
         </p>
       </div>
       {!filtered && canCreate && (
-        <Button variant="outline" nativeButton={false} render={<Link href="/tickets/new" />}>
+        <LinkButton variant="outline" href="/tickets/new">
           <PlusIcon />
           Open a ticket
-        </Button>
+        </LinkButton>
       )}
     </div>
   )

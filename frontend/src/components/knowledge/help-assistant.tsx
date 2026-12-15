@@ -8,6 +8,7 @@ import { toast } from "sonner"
 import { useAuth } from "@/components/providers/auth-provider"
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { LinkButton } from "@/components/ui/link-button"
 import { Textarea } from "@/components/ui/textarea"
 import { ApiError, apiStream } from "@/lib/api"
 import type { HelpAnswer, HelpAnswerEvent } from "@/types/api"
@@ -202,15 +203,14 @@ export function HelpAssistant() {
                     </p>
                   )}
                   {turn.answer && !turn.answer.answered && user?.role === "CUSTOMER" && (
-                    <Button
+                    <LinkButton
                       variant="outline"
                       size="sm"
                       className="self-start"
-                      nativeButton={false}
-                      render={<Link href={ticketLink(turns.slice(0, i))} />}
+                      href={ticketLink(turns.slice(0, i))}
                     >
                       Contact support
-                    </Button>
+                    </LinkButton>
                   )}
                 </div>
               )

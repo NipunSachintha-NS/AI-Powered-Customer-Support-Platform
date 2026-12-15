@@ -4,7 +4,7 @@ import Link from "next/link"
 import { ArrowLeftIcon, SearchXIcon } from "lucide-react"
 import { useAuth } from "@/components/providers/auth-provider"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Button } from "@/components/ui/button"
+import { LinkButton } from "@/components/ui/link-button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError } from "@/lib/api"
 import { fullName, isStaff, timeAgo } from "@/lib/format"
@@ -28,7 +28,9 @@ export function TicketDetail({ id }: { id: string }) {
     // 400 = not a valid id, 404 = doesn't exist or belongs to someone else
     const notFound =
       ticket.error instanceof ApiError && (ticket.error.status === 404 || ticket.error.status === 400)
-    return notFound ? <TicketNotFound /> : (
+    return notFound ? (
+      <TicketNotFound />
+    ) : (
       <Alert variant="destructive">
         <AlertDescription>Could not load the ticket: {ticket.error.message}</AlertDescription>
       </Alert>
@@ -98,9 +100,9 @@ function TicketNotFound() {
         <p className="text-foreground font-medium">Ticket not found</p>
         <p className="text-sm">It may have been removed, or you don&apos;t have access to it.</p>
       </div>
-      <Button variant="outline" nativeButton={false} render={<Link href="/tickets" />}>
+      <LinkButton variant="outline" href="/tickets">
         Back to tickets
-      </Button>
+      </LinkButton>
     </div>
   )
 }

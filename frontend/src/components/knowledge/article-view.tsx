@@ -1,10 +1,9 @@
 "use client"
 
-import Link from "next/link"
 import { ArrowLeftIcon, PencilIcon } from "lucide-react"
 import { useAuth } from "@/components/providers/auth-provider"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Button } from "@/components/ui/button"
+import { LinkButton } from "@/components/ui/link-button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError } from "@/lib/api"
 import { formatDateTime, isStaff } from "@/lib/format"
@@ -34,15 +33,15 @@ export function ArticleView({ id }: { id: string }) {
   return (
     <article className="mx-auto flex w-full max-w-3xl flex-col gap-6">
       <div className="flex items-center justify-between gap-2">
-        <Button variant="ghost" size="sm" className="-ml-2" nativeButton={false} render={<Link href="/help" />}>
+        <LinkButton variant="ghost" size="sm" className="-ml-2" href="/help">
           <ArrowLeftIcon />
           Help center
-        </Button>
+        </LinkButton>
         {staff && (
-          <Button variant="outline" size="sm" nativeButton={false} render={<Link href={`/knowledge/${id}`} />}>
+          <LinkButton variant="outline" size="sm" href={`/knowledge/${id}`}>
             <PencilIcon />
             Edit
-          </Button>
+          </LinkButton>
         )}
       </div>
       <header className="flex flex-col gap-2">
@@ -56,9 +55,9 @@ export function ArticleView({ id }: { id: string }) {
       {user?.role === "CUSTOMER" && (
         <div className="bg-muted/40 flex flex-col items-start gap-3 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-sm">Still need help? Our team is here.</p>
-          <Button variant="outline" nativeButton={false} render={<Link href="/tickets/new" />}>
+          <LinkButton variant="outline" href="/tickets/new">
             Contact support
-          </Button>
+          </LinkButton>
         </div>
       )}
     </article>

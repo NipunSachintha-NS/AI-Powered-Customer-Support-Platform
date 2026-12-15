@@ -4,7 +4,15 @@ import { useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { ArrowLeftIcon, Loader2Icon, PencilIcon, SearchXIcon, Trash2Icon, UserMinusIcon, UserPlusIcon } from "lucide-react"
+import {
+  ArrowLeftIcon,
+  Loader2Icon,
+  PencilIcon,
+  SearchXIcon,
+  Trash2Icon,
+  UserMinusIcon,
+  UserPlusIcon,
+} from "lucide-react"
 import { toast } from "sonner"
 import { useAuth } from "@/components/providers/auth-provider"
 import { PageHeader } from "@/components/layout/page-header"
@@ -21,6 +29,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { LinkButton } from "@/components/ui/link-button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -45,8 +54,7 @@ export function TeamDetail({ id }: { id: string }) {
       queryClient.invalidateQueries({ queryKey: queryKeys.team(id) }),
       queryClient.invalidateQueries({ queryKey: queryKeys.teams, exact: true }),
     ])
-  const onError = (error: Error) =>
-    toast.error(error instanceof ApiError ? error.message : "Something went wrong")
+  const onError = (error: Error) => toast.error(error instanceof ApiError ? error.message : "Something went wrong")
 
   const addMember = useMutation({
     mutationFn: (userId: string) => api<void>(`/teams/${id}/members/${userId}`, { method: "PUT" }),
@@ -83,9 +91,9 @@ export function TeamDetail({ id }: { id: string }) {
         <div className="text-muted-foreground flex flex-col items-center gap-3 py-20 text-center">
           <SearchXIcon className="size-8" />
           <p className="text-foreground font-medium">Team not found</p>
-          <Button variant="outline" nativeButton={false} render={<Link href="/teams" />}>
+          <LinkButton variant="outline" href="/teams">
             Back to teams
-          </Button>
+          </LinkButton>
         </div>
       )
     }
@@ -107,7 +115,9 @@ export function TeamDetail({ id }: { id: string }) {
   const data = team.data
   const memberIds = new Set(data.members.map((m) => m.id))
   const candidates = (staff.data ?? []).filter((s) => !memberIds.has(s.id))
-  const candidateItems = Object.fromEntries(candidates.map((s) => [s.id, `${fullName(s)} · ${roleLabels[s.role]}`]))
+  const candidateItems = Object.fromEntries(
+    candidates.map((s) => [s.id, `${fullName(s)} · ${roleLabels[s.role]}`])
+  )
 
   return (
     <div className="flex flex-col gap-6">

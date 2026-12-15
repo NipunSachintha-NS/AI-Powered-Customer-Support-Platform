@@ -1,7 +1,6 @@
 "use client"
 
 import { useState } from "react"
-import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Loader2Icon } from "lucide-react"
@@ -15,6 +14,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { LinkButton } from "@/components/ui/link-button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { api, ApiError } from "@/lib/api"
@@ -242,9 +242,9 @@ export function NewTicketForm() {
               )}
 
               <div className="flex justify-end gap-2">
-                <Button variant="outline" nativeButton={false} render={<Link href="/tickets" />}>
+                <LinkButton variant="outline" href="/tickets">
                   Cancel
-                </Button>
+                </LinkButton>
                 <Button type="submit" disabled={create.isPending}>
                   {create.isPending && <Loader2Icon className="animate-spin" />}
                   Create ticket

@@ -1,7 +1,6 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { ExternalLinkIcon, FileUpIcon, Loader2Icon, Trash2Icon } from "lucide-react"
@@ -22,6 +21,7 @@ import {
 } from "@/components/ui/dialog"
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { LinkButton } from "@/components/ui/link-button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { api, ApiError } from "@/lib/api"
@@ -257,14 +257,10 @@ export function ArticleEditor({ article }: { article?: Article }) {
             </>
           ) : (
             published && (
-              <Button
-                variant="outline"
-                nativeButton={false}
-                render={<Link href={`/help/${article.id}`} target="_blank" />}
-              >
+              <LinkButton variant="outline" href={`/help/${article.id}`} target="_blank">
                 <ExternalLinkIcon />
                 View in help center
-              </Button>
+              </LinkButton>
             )
           )
         }

@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/layout/page-header"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { LinkButton } from "@/components/ui/link-button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -40,10 +41,10 @@ export function ArticleList() {
         title="Knowledge base"
         description="Help articles for customers. Published articles power search and AI reply drafts."
         actions={
-          <Button nativeButton={false} render={<Link href="/knowledge/new" />}>
+          <LinkButton href="/knowledge/new">
             <PlusIcon />
             New article
-          </Button>
+          </LinkButton>
         }
       />
 
@@ -93,10 +94,10 @@ export function ArticleList() {
             </p>
           </div>
           {!filtered && (
-            <Button variant="outline" nativeButton={false} render={<Link href="/knowledge/new" />}>
+            <LinkButton variant="outline" href="/knowledge/new">
               <PlusIcon />
               Write the first article
-            </Button>
+            </LinkButton>
           )}
         </div>
       ) : (

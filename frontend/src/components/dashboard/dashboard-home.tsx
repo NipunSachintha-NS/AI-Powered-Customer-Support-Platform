@@ -5,8 +5,8 @@ import { ArrowRightIcon, PlusIcon } from "lucide-react"
 import { useAuth } from "@/components/providers/auth-provider"
 import { PageHeader } from "@/components/layout/page-header"
 import { PriorityBadge, StatusBadge } from "@/components/tickets/ticket-badges"
-import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { LinkButton } from "@/components/ui/link-button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { fullName, isManager, isStaff, roleLabels, timeAgo } from "@/lib/format"
 import { useTicketList, useTicketSummary, type TicketFilters } from "@/lib/queries"
@@ -23,14 +23,24 @@ interface Stat {
 
 const staffStats: Stat[] = [
   { label: "Open", value: (s) => s.byStatus.OPEN, href: "/tickets?view=OPEN", hint: "Waiting for an agent" },
-  { label: "In progress", value: (s) => s.byStatus.IN_PROGRESS, href: "/tickets?view=IN_PROGRESS", hint: "Being worked on" },
+  {
+    label: "In progress",
+    value: (s) => s.byStatus.IN_PROGRESS,
+    href: "/tickets?view=IN_PROGRESS",
+    hint: "Being worked on",
+  },
   {
     label: "Assigned to me",
     value: (s) => s.assignedToMe,
     href: "/tickets?assignee=me",
     hint: "Your active tickets",
   },
-  { label: "Unassigned", value: (s) => s.unassigned, href: "/tickets?assignee=none", hint: "Nobody has picked these up" },
+  {
+    label: "Unassigned",
+    value: (s) => s.unassigned,
+    href: "/tickets?assignee=none",
+    hint: "Nobody has picked these up",
+  },
 ]
 
 const customerStats: Stat[] = [
@@ -74,10 +84,10 @@ export function DashboardHome() {
         }
         actions={
           canCreate && (
-            <Button nativeButton={false} render={<Link href="/tickets/new" />}>
+            <LinkButton href="/tickets/new">
               <PlusIcon />
               New ticket
-            </Button>
+            </LinkButton>
           )
         }
       />
@@ -103,7 +113,9 @@ export function DashboardHome() {
         description={staff ? "Active tickets assigned to you" : "Your latest tickets"}
         filters={staff ? { status: ACTIVE, assigneeId: "me" } : { status: undefined }}
         href={staff ? "/tickets?assignee=me" : "/tickets?view=all"}
-        empty={staff ? "Nothing assigned to you. Pick up an unassigned ticket!" : "You haven't opened any tickets yet."}
+        empty={
+          staff ? "Nothing assigned to you. Pick up an unassigned ticket!" : "You haven't opened any tickets yet."
+        }
         showCustomer={staff}
       />
     </div>
@@ -129,10 +141,10 @@ function RecentTickets({ title, description, filters, href, empty, showCustomer 
         <CardTitle>{title}</CardTitle>
         <CardDescription>{description}</CardDescription>
         <CardAction>
-          <Button variant="ghost" size="sm" nativeButton={false} render={<Link href={href} />}>
+          <LinkButton variant="ghost" size="sm" href={href}>
             View all
             <ArrowRightIcon />
-          </Button>
+          </LinkButton>
         </CardAction>
       </CardHeader>
       <CardContent>

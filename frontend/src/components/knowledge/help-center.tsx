@@ -9,6 +9,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { LinkButton } from "@/components/ui/link-button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useDebouncedValue } from "@/hooks/use-debounced-value"
 import { useAiStatus, useArticleList, useKnowledgeSearch } from "@/lib/queries"
@@ -70,9 +71,9 @@ export function HelpCenter() {
             {user?.role === "CUSTOMER" && (
               <>
                 <p className="text-sm">Our team can help with that.</p>
-                <Button variant="outline" nativeButton={false} render={<Link href="/tickets/new" />}>
+                <LinkButton variant="outline" href="/tickets/new">
                   Contact support
-                </Button>
+                </LinkButton>
               </>
             )}
           </div>
