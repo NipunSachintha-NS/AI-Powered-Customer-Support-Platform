@@ -76,13 +76,13 @@ export function pdfToMarkdown(pages: PdfPage[]): string {
         isNextLine(previous.last, line) &&
         previous.last.width + firstWordWidth(line) + line.size > textWidth
       if (wraps) {
-        previous.text = join(previous.text, line.text)
+        previous.text = join(previous.text, escapeMarkdown(line.text))
         previous.last = line
       } else {
-        blocks.push({ kind: "heading", text: line.text, size: line.size, last: line })
+        blocks.push({ kind: "heading", text: escapeMarkdown(line.text), size: line.size, last: line })
       }
     } else if (previous?.kind === "text" && continues(previous.last, line, lineGap, body)) {
-      previous.text = join(previous.text, line.text)
+      previous.text = join(previous.text, escapeMarkdown(line.text))
       previous.last = line
     } else {
       blocks.push({ kind: "text", text: asMarkdown(line.text), size: line.size, last: line })
@@ -170,6 +170,20 @@ function toLines(page: PdfPage, pageIndex: number): Line[] {
 }
 
 /**
+ * Keeps characters that mean something in Markdown as they are: "Dial *100*1#"
+ * would lose its asterisks, and "<your-domain>" would disappear as HTML. Only
+ * where they have an effect, so the article stays readable in the editor:
+ * snake_case and "5 * 3" are fine.
+ */
+function escapeMarkdown(text: string): string {
+  return text
+    .replace(/\\(?=[!-/:-@[-`{-~])/g, "\\\\")
+    .replace(/(?<!\s)\*|\*(?!\s)/g, "\\*")
+    .replace(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, "\\_")
+    .replace(/`|~(?=.*~)|(?<=~.*)~|\[(?=[^\]]*\]\()|<(?=[a-z/!?])/gi, "\\$&")
+}
+
+/**
  * The rows of the table that starts at lines[start]; fewer than two means it
  * isn't one. Every column has to line up: justified text has wide gaps too.
  */
@@ -194,7 +208,7 @@ function tableAt(lines: Line[], start: number): Line[] {
 
 function asTable(rows: Line[]): string {
   const [header, ...body] = rows.map(
-    (row) => `| ${row.cells.map((cell) => cell.text.trim().replace(/\|/g, "\\|")).join(" | ")} |`
+    (row) => `| ${row.cells.map((cell) => escapeMarkdown(cell.text.trim()).replace(/\|/g, "\\|")).join(" | ")} |`
   )
   return [header, `|${" --- |".repeat(rows[0]!.cells.length)}`, ...body].join("\n")
 }
@@ -247,9 +261,9 @@ function join(text: string, next: string): string {
 }
 
 function asMarkdown(text: string): string {
-  if (BULLET.test(text)) return `- ${text.replace(BULLET, "")}`
+  const bullet = BULLET.test(text) ? "- " : ""
   // A line that happens to start like Markdown is still just text
-  return text.replace(/^([#>])(?=[#\s])/, "\\$1")
+  return bullet + escapeMarkdown(text.replace(BULLET, "")).replace(/^([#>+])(?=[#\s])/, "\\$1")
 }
 
 const listKind = (text: string) => (text.startsWith("- ") ? "bullet" : NUMBERED.test(text) ? "number" : undefined)

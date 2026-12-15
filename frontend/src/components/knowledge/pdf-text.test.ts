@@ -1,4 +1,6 @@
+import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
+import { Markdown } from "./markdown"
 import { type PdfPage, type PdfText, pdfToMarkdown } from "./pdf-text"
 
 const BODY = 10
@@ -191,6 +193,32 @@ describe("pdfToMarkdown", () => {
 
   it("escapes a line that only looks like a Markdown heading", () => {
     expect(convert(new Page().line("# of days: 30"))).toBe("\\# of days: 30")
+  })
+
+  it.each([
+    "Dial *100*1# to check your balance",
+    "Set __init__ and _private_ in snake_case_names",
+    "Back up C:\\_backup\\*.log and C:\\temp first",
+    "Open https://<your-domain>/admin and type `help`",
+    "It costs 5 * 3 = 15, or ~~20~~ with ~ten~ more",
+    "See [the price list](page 4) and note [1]",
+    "+ 94 77 123 4567 is our number",
+  ])("shows %j as it was", (text) => {
+    const shown = (markdown: string) =>
+      renderToStaticMarkup(Markdown({ children: markdown }))
+        .replace(/<[^>]+>/g, "")
+        .replace(
+          /&(lt|gt|quot|#x27|amp);/g,
+          (_, name) => ({ lt: "<", gt: ">", quot: '"', "#x27": "'", amp: "&" })[name as "lt"]!
+        )
+        .trim()
+    expect(shown(convert(new Page().line(text)))).toBe(text)
+    expect(shown(convert(new Page().line(`• ${text}`)))).toBe(text)
+  })
+
+  it("leaves text alone that Markdown wouldn't change", () => {
+    const text = "Use snake_case, 5 * 3, ~10 minutes, [1] and C:\\temp"
+    expect(convert(new Page().line(text))).toBe(text)
   })
 
   it("is empty for a scan, which has no text", () => {

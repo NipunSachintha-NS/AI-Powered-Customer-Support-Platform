@@ -9,6 +9,10 @@ describe("articleFromFile", () => {
     })
   })
 
+  it("takes Markdown's backslashes out of the title", () => {
+    expect(articleFromFile("x.md", "# \\*100\\* and C:\\temp\n\nText.").title).toBe("*100* and C:\\temp")
+  })
+
   it("falls back to the file name", () => {
     expect(articleFromFile("reset-your_password.pdf", "## Steps\n\nOpen the page.")).toEqual({
       title: "Reset your password",

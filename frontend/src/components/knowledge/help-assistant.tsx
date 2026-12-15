@@ -100,9 +100,10 @@ export function HelpAssistant() {
     onError: (error, { history, controller }) => {
       if (request.current !== controller) return
       setPartial("")
-      // Give the question back, so nothing typed is lost
+      // Give the question back, above anything typed since
       setTurns(history.slice(0, -1))
-      setQuestion(history.at(-1)!.content)
+      const unanswered = history.at(-1)!.content
+      setQuestion((typed) => (typed.trim() ? `${unanswered}\n\n${typed}` : unanswered))
       // Aborted: they left the page, so it's no news to them
       if (!controller.signal.aborted) toast.error(errorMessage(error))
     },

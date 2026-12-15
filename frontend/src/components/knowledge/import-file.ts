@@ -19,7 +19,9 @@ export function articleFromFile(fileName: string, text: string): { title: string
     .trim()
   const heading = /^#[ \t]+(.+?)[ \t#]*(?:\n|$)/.exec(content)
   if (heading) {
-    return { title: heading[1]!.trim().slice(0, 200), body: content.slice(heading[0].length).trim() }
+    // Titles are shown as they are, so "5\* hotels" loses the backslash it needed as Markdown
+    const title = heading[1]!.replace(/\\([!-/:-@[-`{-~])/g, "$1").trim()
+    return { title: title.slice(0, 200), body: content.slice(heading[0].length).trim() }
   }
   const name = fileName
     .replace(/\.[^.]+$/, "")

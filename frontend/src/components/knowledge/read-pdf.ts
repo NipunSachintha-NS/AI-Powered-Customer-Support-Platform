@@ -44,7 +44,9 @@ export async function readPdf(file: File): Promise<string> {
     }
     const markdown = pdfToMarkdown(pages)
     if (!markdown) {
-      throw new PdfImportError("No text found in that PDF. It may be a scan: pictures of pages can't be imported.")
+      throw new PdfImportError(
+        "No text found in that PDF. It may be a scan (pictures of pages can't be imported), or use fonts that aren't included in the file."
+      )
     }
     return markdown
   } catch (error) {
