@@ -11,20 +11,13 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
-import { api, ApiError } from "@/lib/api"
+import { aiErrorMessage, api, ApiError } from "@/lib/api"
 import { statusLabels } from "@/lib/format"
 import { queryKeys, useAiStatus } from "@/lib/queries"
 import { statusTransitions } from "@/lib/tickets"
 import type { ReplySuggestion, Ticket, TicketMessage, TicketStatus } from "@/types/api"
 
 const KEEP = "keep"
-
-function draftErrorMessage(error: Error): string {
-  if (!(error instanceof ApiError)) return "Could not reach the server. Please try again."
-  if (error.status === 429) return "Too many drafts in a short time. Wait a minute and try again."
-  if (error.status === 502) return "The AI answer couldn't be used. Please try again."
-  return error.message
-}
 
 interface ReplyBoxProps {
   ticket: Ticket
@@ -100,7 +93,7 @@ export function ReplyBox({ ticket, staff }: ReplyBoxProps) {
         })
       }
     },
-    onError: (error) => toast.error(draftErrorMessage(error)),
+    onError: (error) => toast.error(aiErrorMessage(error)),
   })
 
   if (closed && !staff) {

@@ -14,6 +14,14 @@ export class ApiError extends Error {
   }
 }
 
+/** What to tell staff when a request for AI-written text fails. */
+export function aiErrorMessage(error: Error): string {
+  if (!(error instanceof ApiError)) return "Could not reach the server. Please try again."
+  if (error.status === 429) return "Too many AI requests in a short time. Wait a minute and try again."
+  if (error.status === 502) return "The AI answer couldn't be used. Please try again."
+  return error.message
+}
+
 /**
  * The access token lives only in memory (never localStorage), so an XSS bug
  * can't read a long-lived credential. The refresh token is an httpOnly cookie

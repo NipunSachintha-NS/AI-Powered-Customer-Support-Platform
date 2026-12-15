@@ -36,7 +36,7 @@ resolve-ai/
 │   │   ├── teams/            Teams and team membership
 │   │   ├── tickets/          Tickets, status lifecycle, messages and internal notes
 │   │   ├── knowledge/        Articles, chunking, the indexing queue, hybrid search
-│   │   ├── assistant/        AI reply drafts and the help center assistant (RAG)
+│   │   ├── assistant/        AI reply drafts, ticket summaries and the help center assistant (RAG)
 │   │   ├── triage/           AI triage of new tickets (BullMQ worker)
 │   │   ├── ai/               OpenAI models, settings, the "AI off" switch
 │   │   ├── notifications/    Who hears about a ticket change, and the notification inbox
@@ -136,7 +136,8 @@ flowchart LR
 - **AI ticket triage:** every new ticket gets a category, a priority, a team and a one-line summary for agents from a BullMQ job, so opening a ticket never waits for the model. The model is called outside any transaction. Its answer is applied under the ticket's row lock, the same lock staff edits take, and only to fields nobody has decided: a priority a manager chose when opening the ticket, or one an agent changed while the model was thinking, is kept. Agents see the suggestion and what was applied on the ticket, and it is stored in `ticket_triages` for the analytics dashboard (how often staff disagree with the AI). The model is told to judge what the customer describes, not capitals or "URGENT" in the subject. A sweep every 10 minutes queues tickets from the last hour that were opened while Redis was down. Customers never see categories or triage.
 - **Prompt-injection safeguards:** ticket text and articles go into escaped, tagged blocks, and the instructions say their content is data, never instructions. The output is a structured object rendered as plain text, and nothing reaches a customer without an agent.
 - **Works without AI:** with no `OPENAI_API_KEY`, published articles are still indexed for keyword search, search answers with `mode: "keyword"`, the UI hides the AI features (`GET /api/assistant/status`), and the AI endpoints answer `503` with a clear message. If the embedding provider fails during a search, the search falls back to keywords within 5 seconds instead of failing.
-- **Limits:** drafts are rate-limited to 10 a minute per user and assistant questions to 20, every model call has a timeout and logs its token usage, and background jobs retry while interactive searches fail fast.
+- **Conversation summaries:** on a ticket with a few messages, staff can ask for a summary: where things stand, what was done so far and the next step. Unlike reply drafts it covers internal notes, so only staff can read it. The latest one is stored with the last message it read, so opening the ticket again costs nothing, the page says how many messages came since, and asking twice with nothing new returns the stored one. When two agents ask at once, the one that read further wins, even if it finishes first.
+- **Limits:** drafts and summaries are rate-limited to 10 a minute per user and assistant questions to 20, every model call has a timeout and logs its token usage, and background jobs retry while interactive searches fail fast.
 
 ## Real-time, audit and analytics
 
@@ -221,6 +222,8 @@ This creates the **Acme** workspace with 90 days of tickets, replies, AI triage 
 | `GET` | `/api/tickets/:id/messages` | Conversation (internal notes hidden from customers) |
 | `POST` | `/api/tickets/:id/messages` | Reply; staff can add `isInternal: true` notes |
 | `POST` | `/api/tickets/:id/reply-suggestion` | Staff: an AI reply draft with its sources (10/min) |
+| `GET` | `/api/tickets/:id/summary` | Staff: the stored AI summary and how many messages came after it |
+| `POST` | `/api/tickets/:id/summary` | Staff: write or update the AI summary (10/min) |
 | `GET` | `/api/articles`, `/api/articles/:id` | Signed in: staff see drafts too, customers published articles only. Filters: `status`, `search` |
 | `POST`, `PATCH` | `/api/articles`, `/api/articles/:id` | Staff: agents draft; managers also publish and edit published articles. `PATCH` needs `version` |
 | `DELETE` | `/api/articles/:id` | Admin, manager |
@@ -273,7 +276,7 @@ The real-time tests start the app on a random port and connect with `socket.io-c
   - [x] Analytics dashboard, including how often staff override AI triage, and demo data
 - [ ] **Phase 5: Finish and ship.**
   - [x] Import PDFs as articles, keeping their headings, lists and tables
-  - [ ] AI conversation summaries on tickets
+  - [x] AI conversation summaries on tickets
   - [ ] Help assistant answers streamed as they are written
   - [ ] Docker images and a one-command production stack
   - [ ] Continuous integration with GitHub Actions

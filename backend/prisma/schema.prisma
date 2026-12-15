@@ -164,6 +164,7 @@ model Ticket {
   events        TicketEvent[]
   messages      TicketMessage[]
   triage        TicketTriage?
+  summary       TicketSummary?
   notifications Notification[]
 
   @@unique([organizationId, number])
@@ -226,6 +227,24 @@ model TicketTriage {
 
   @@index([teamId])
   @@map("ticket_triages")
+}
+
+/// The latest AI summary of a ticket's conversation, for staff only: it covers internal notes.
+model TicketSummary {
+  ticketId      String   @id @map("ticket_id") @db.Uuid
+  /// What the customer needs, and where things stand
+  situation     String
+  /// What was tried, found out or promised, oldest first
+  progress      String[]
+  nextStep      String   @map("next_step")
+  /// The last message it covers: later ones make it out of date
+  lastMessageId String   @map("last_message_id") @db.Uuid
+  model         String
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@map("ticket_summaries")
 }
 
 /// One entry in a ticket's activity history, e.g. "Grace changed status from OPEN to RESOLVED".

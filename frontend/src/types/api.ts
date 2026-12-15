@@ -89,6 +89,18 @@ export interface TicketSummary {
   unassigned: number
 }
 
+/** AI summary of one ticket's conversation, for staff. TicketSummary above is counts. */
+export interface ConversationSummary {
+  summary: {
+    situation: string
+    progress: string[]
+    nextStep: string
+    createdAt: string
+  } | null
+  /** Messages written after the summary: above 0, it's out of date */
+  newMessages: number
+}
+
 export interface Team {
   id: string
   name: string

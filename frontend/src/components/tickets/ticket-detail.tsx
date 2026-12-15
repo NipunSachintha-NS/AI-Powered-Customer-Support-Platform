@@ -14,6 +14,7 @@ import { TicketActivity } from "./ticket-activity"
 import { TicketConversation } from "./ticket-conversation"
 import { CustomerTicketProperties, StaffTicketProperties } from "./ticket-properties"
 import { ReplyBox } from "./reply-box"
+import { TicketSummaryCard } from "./ticket-summary-card"
 import { TicketTriageCard } from "./ticket-triage-card"
 
 export function TicketDetail({ id }: { id: string }) {
@@ -72,7 +73,10 @@ export function TicketDetail({ id }: { id: string }) {
               <AlertDescription>Could not load messages: {messages.error.message}</AlertDescription>
             </Alert>
           ) : (
-            <TicketConversation ticket={data} messages={messages.data} />
+            <>
+              {staff && <TicketSummaryCard ticketId={id} messageCount={messages.data.length} />}
+              <TicketConversation ticket={data} messages={messages.data} />
+            </>
           )}
           <ReplyBox ticket={data} staff={staff} />
         </div>

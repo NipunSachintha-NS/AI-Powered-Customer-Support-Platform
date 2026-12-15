@@ -115,6 +115,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     socket.on("ticket.changed", ({ ticketId }: { ticketId: string }) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.ticket(ticketId) })
       void queryClient.invalidateQueries({ queryKey: queryKeys.ticketMessages(ticketId) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.conversationSummary(ticketId) })
       refreshLists()
     })
 

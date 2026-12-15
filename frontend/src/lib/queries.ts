@@ -2,7 +2,7 @@
 
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { api, ApiError } from "@/lib/api"
+import { aiErrorMessage, api, ApiError } from "@/lib/api"
 import { toQuery } from "@/lib/format"
 import { fallbackPolling } from "@/lib/realtime-status"
 import type { Role } from "@/types/auth"
@@ -13,6 +13,7 @@ import type {
   AuditAction,
   AuditLogEntry,
   ArticleStatus,
+  ConversationSummary,
   KnowledgeSearchResult,
   OrgUser,
   Page,
@@ -37,6 +38,7 @@ export const queryKeys = {
   ticket: (id: string) => ["tickets", "detail", id] as const,
   ticketMessages: (id: string) => ["tickets", "messages", id] as const,
   ticketSummary: ["tickets", "summary"] as const,
+  conversationSummary: (id: string) => ["tickets", "conversation-summary", id] as const,
   teams: ["teams"] as const,
   team: (id: string) => ["teams", id] as const,
   users: ["users"] as const,
@@ -90,6 +92,30 @@ export function useTicketMessages(id: string) {
     queryKey: queryKeys.ticketMessages(id),
     queryFn: () => fetchAll<TicketMessage>(`/tickets/${id}/messages`, {}),
     refetchInterval: fallbackPolling,
+  })
+}
+
+/** The stored AI summary of a ticket's conversation, if there is one. Staff only. */
+export function useConversationSummary(id: string) {
+  return useQuery({
+    queryKey: queryKeys.conversationSummary(id),
+    queryFn: () => api<ConversationSummary>(`/tickets/${id}/summary`),
+    refetchInterval: fallbackPolling,
+  })
+}
+
+/** Has the AI write or update the summary. Takes a few seconds. */
+export function useSummarizeConversation(id: string) {
+  const queryClient = useQueryClient()
+  const queryKey = queryKeys.conversationSummary(id)
+  return useMutation({
+    mutationFn: () => api<ConversationSummary>(`/tickets/${id}/summary`, { method: "POST" }),
+    onSuccess: async (result) => {
+      // A read that started before this would put the old one back
+      await queryClient.cancelQueries({ queryKey })
+      queryClient.setQueryData(queryKey, result)
+    },
+    onError: (error) => toast.error(aiErrorMessage(error)),
   })
 }
 
