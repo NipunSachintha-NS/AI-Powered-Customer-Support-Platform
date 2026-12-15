@@ -315,7 +315,7 @@ function TriageCard({ triage }: { triage: AnalyticsOverview["triage"] }) {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <SparklesIcon className="size-4 text-violet-600" aria-hidden />
+          <SparklesIcon className="size-4 text-violet-600 dark:text-violet-400" aria-hidden />
           AI triage
         </CardTitle>
         <CardDescription>

@@ -8,7 +8,7 @@ ResolveAI is a multi-tenant customer support platform. Companies manage support 
 
 | Layer | Technology |
 | --- | --- |
-| Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, shadcn/ui |
+| Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, shadcn/ui, light and dark themes |
 | Backend | NestJS 12 (ESM), TypeScript, Zod validation |
 | Database | PostgreSQL 17 + pgvector, Prisma 7 ORM |
 | Cache / queues | Redis, BullMQ (article indexing and ticket triage jobs) |

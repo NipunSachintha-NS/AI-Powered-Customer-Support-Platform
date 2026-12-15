@@ -1,5 +1,6 @@
 import Link from "next/link"
 import { BotIcon, BookOpenIcon, ChartColumnIcon, TicketIcon } from "lucide-react"
+import { ThemeToggle } from "@/components/layout/theme-toggle"
 import { buttonVariants } from "@/components/ui/button"
 
 const features = [
@@ -30,7 +31,8 @@ export default function HomePage() {
     <main className="flex flex-1 flex-col">
       <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-6 py-5">
         <span className="text-lg font-semibold tracking-tight">ResolveAI</span>
-        <nav className="flex gap-2">
+        <nav className="flex items-center gap-2">
+          <ThemeToggle />
           <Link href="/login" className={buttonVariants({ variant: "ghost" })}>
             Sign in
           </Link>

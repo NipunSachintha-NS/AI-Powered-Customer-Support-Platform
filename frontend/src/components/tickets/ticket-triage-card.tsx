@@ -21,7 +21,7 @@ function Suggestion({
       <dd className="flex flex-wrap items-center justify-end gap-x-1.5 text-right">
         <span className="font-medium">{value}</span>
         {applied ? (
-          <CheckIcon className="size-3.5 text-emerald-600" aria-label="applied" />
+          <CheckIcon className="size-3.5 text-emerald-600 dark:text-emerald-400" aria-label="applied" />
         ) : (
           current !== value && (
             <span className="text-muted-foreground text-xs">{current ? `kept ${current}` : "not applied"}</span>

@@ -198,7 +198,9 @@ function AuditRow({ entry, onFocus }: { entry: AuditLogEntry; onFocus: (focus: F
       <TableCell className="whitespace-normal">
         <div className="flex flex-col gap-1">
           <span className="flex items-center gap-2">
-            {warning && <ShieldAlertIcon className="size-4 shrink-0 text-amber-600" aria-hidden />}
+            {warning && (
+              <ShieldAlertIcon className="size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
+            )}
             <Badge variant={warning ? "destructive" : "outline"}>{auditActionLabels[entry.action]}</Badge>
           </span>
           {description && <span className="text-sm">{description}</span>}
