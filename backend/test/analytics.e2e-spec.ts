@@ -290,7 +290,11 @@ describe('Analytics (e2e)', () => {
       await makeTicket({ category: 'TECHNICAL', priority: 'MEDIUM' });
       await makeTicket({ category: null, priority: 'LOW' });
       // Outside the window
-      await makeTicket({ category: 'SHIPPING', priority: 'URGENT', createdAt: at(9) });
+      await makeTicket({
+        category: 'SHIPPING',
+        priority: 'URGENT',
+        createdAt: at(9),
+      });
 
       const body = await overview('?days=7');
       const byCount = <T extends { count: number }>(rows: T[]) =>
@@ -478,7 +482,12 @@ describe('Analytics (e2e)', () => {
       });
       await prisma().ticketMessage.createMany({
         data: [
-          { ticketId: mine.id, authorId: agent.id, body: 'hi', createdAt: at(2) },
+          {
+            ticketId: mine.id,
+            authorId: agent.id,
+            body: 'hi',
+            createdAt: at(2),
+          },
         ],
       });
 
@@ -496,7 +505,9 @@ describe('Analytics (e2e)', () => {
       const other = await overview(`?days=7&teamId=${t2.id}`);
       expect(other.current.created).toBe(1);
       expect(other.triage.triaged).toBe(0);
-      const agentRow = other.agents.find((r: { id: string }) => r.id === agent.id);
+      const agentRow = other.agents.find(
+        (r: { id: string }) => r.id === agent.id,
+      );
       expect(agentRow.replies).toBe(0);
     });
   });
@@ -571,9 +582,9 @@ describe('Analytics (e2e)', () => {
       expect(body.byPriority).toEqual([]);
       expect(body.triage.triaged).toBe(0);
       expect(body.triage.team.suggested).toBe(0);
-      expect(body.daily.every((d: { created: number }) => d.created === 0)).toBe(
-        true,
-      );
+      expect(
+        body.daily.every((d: { created: number }) => d.created === 0),
+      ).toBe(true);
       const ids = body.agents.map((r: { id: string }) => r.id);
       expect(ids).toContain(agent.id);
       expect(ids).not.toContain(agentB.id);

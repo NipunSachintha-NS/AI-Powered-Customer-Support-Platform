@@ -31,35 +31,40 @@ describe('Releasing tickets when staff lose access (e2e)', () => {
   it.each([
     ['deactivated', { isActive: false }],
     ['demoted to customer', { role: 'CUSTOMER' }],
-  ])('unassigns open and resolved tickets when the agent is %s', async (_, change) => {
-    const open = await assignedTicket();
-    const resolved = await assignedTicket('RESOLVED');
-    const closed = await assignedTicket('CLOSED');
+  ])(
+    'unassigns open and resolved tickets when the agent is %s',
+    async (_, change) => {
+      const open = await assignedTicket();
+      const resolved = await assignedTicket('RESOLVED');
+      const closed = await assignedTicket('CLOSED');
 
-    await patch(admin, `/api/users/${agent.id}`, change).expect(200);
+      await patch(admin, `/api/users/${agent.id}`, change).expect(200);
 
-    for (const id of [open, resolved]) {
-      const { body } = await get(admin, `/api/tickets/${id}`).expect(200);
-      expect(body.assignee).toBeNull();
-      expect(body.events.at(-1)).toMatchObject({
-        type: 'ASSIGNEE_CHANGED',
-        fromValue: expect.stringMatching(/^Agent N\d+$/),
-        toValue: null,
-        actor: { id: admin.id },
-      });
-    }
-    // Closed tickets keep their assignee as history
-    const { body } = await get(admin, `/api/tickets/${closed}`).expect(200);
-    expect(body.assignee).toMatchObject({ id: agent.id });
+      for (const id of [open, resolved]) {
+        const { body } = await get(admin, `/api/tickets/${id}`).expect(200);
+        expect(body.assignee).toBeNull();
+        expect(body.events.at(-1)).toMatchObject({
+          type: 'ASSIGNEE_CHANGED',
+          fromValue: expect.stringMatching(/^Agent N\d+$/),
+          toValue: null,
+          actor: { id: admin.id },
+        });
+      }
+      // Closed tickets keep their assignee as history
+      const { body } = await get(admin, `/api/tickets/${closed}`).expect(200);
+      expect(body.assignee).toMatchObject({ id: agent.id });
 
-    const summary = await get(admin, '/api/tickets/summary').expect(200);
-    expect(summary.body.unassigned).toBe(1); // the open one; resolved isn't "active"
-  });
+      const summary = await get(admin, '/api/tickets/summary').expect(200);
+      expect(summary.body.unassigned).toBe(1); // the open one; resolved isn't "active"
+    },
+  );
 
   it('lets another agent pick up a released ticket', async () => {
     const id = await assignedTicket();
     const colleague = await makeUser(admin, 'AGENT');
-    await patch(admin, `/api/users/${agent.id}`, { isActive: false }).expect(200);
+    await patch(admin, `/api/users/${agent.id}`, { isActive: false }).expect(
+      200,
+    );
 
     const { body } = await patch(colleague, `/api/tickets/${id}`, {
       assigneeId: colleague.id,
@@ -69,7 +74,9 @@ describe('Releasing tickets when staff lose access (e2e)', () => {
 
   it('leaves tickets alone for changes that keep the user on staff', async () => {
     const id = await assignedTicket();
-    await patch(admin, `/api/users/${agent.id}`, { role: 'MANAGER' }).expect(200);
+    await patch(admin, `/api/users/${agent.id}`, { role: 'MANAGER' }).expect(
+      200,
+    );
 
     const { body } = await get(admin, `/api/tickets/${id}`).expect(200);
     expect(body.assignee).toMatchObject({ id: agent.id });

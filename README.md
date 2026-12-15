@@ -1,5 +1,7 @@
 # ResolveAI – AI-Powered Customer Support Platform
 
+[![CI](https://github.com/NipunSachintha-NS/AI-Powered-Customer-Support-Platform/actions/workflows/ci.yml/badge.svg)](https://github.com/NipunSachintha-NS/AI-Powered-Customer-Support-Platform/actions/workflows/ci.yml)
+
 ResolveAI is a multi-tenant customer support platform. Companies manage support tickets and teams, and an AI assistant answers common questions using the company's own documentation (RAG).
 
 > **Status:** Phases 1 to 4 are complete: authentication, users, tickets and teams; the knowledge base with hybrid search, a help center with an AI assistant, AI reply drafts and AI ticket triage; then real-time notifications over WebSockets, an analytics dashboard and an audit log. See the [roadmap](#roadmap).
@@ -15,7 +17,7 @@ ResolveAI is a multi-tenant customer support platform. Companies manage support 
 | Real-time | Socket.IO with the Redis adapter (`@nestjs/websockets`) |
 | Auth | JWT access tokens + rotating refresh tokens, Argon2id |
 | AI | OpenAI through `@nestjs/ai`: `text-embedding-3-small` embeddings, `gpt-5.4-mini` for drafts |
-| Testing | Vitest + Supertest (e2e against a real Postgres test database) |
+| Testing | Vitest + Supertest (e2e against a real Postgres test database), GitHub Actions |
 | Infrastructure | Docker (multi-stage images), Docker Compose, Caddy reverse proxy with automatic HTTPS |
 
 ## Architecture
@@ -288,6 +290,8 @@ AI tests never call OpenAI and need no key: the e2e suite swaps in `@nestjs/ai`'
 
 The real-time tests start the app on a random port and connect with `socket.io-client`: who receives which event, refused tokens, tenant isolation, and sockets closed on token expiry or deactivation. Concurrency tests hold row locks from a second transaction to check that audit entries record what each change actually replaced.
 
+**Continuous integration:** every push to `main` and every pull request runs lint, type checks and all tests on GitHub Actions, the end-to-end suite against real Postgres and Redis. When those pass, it builds the production images, starts the whole stack from `deploy/` and signs up through the proxy (`deploy/smoke-test.sh`), so a change that breaks the deployment fails the build too.
+
 ## Roadmap
 
 - [x] **Phase 1: Foundation.** Docker, Prisma schema, JWT auth with refresh rotation, RBAC, users module, login and register UI.
@@ -309,5 +313,5 @@ The real-time tests start the app on a random port and connect with `socket.io-c
   - [x] AI conversation summaries on tickets
   - [x] Help assistant answers streamed as they are written
   - [x] Docker images and a one-command production stack
-  - [ ] Continuous integration with GitHub Actions
+  - [x] Continuous integration with GitHub Actions
 - [ ] **Later:** per-tenant partitioning of the vector index.

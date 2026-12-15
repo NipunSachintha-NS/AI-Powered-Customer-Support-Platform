@@ -140,19 +140,22 @@ describe('Users and role-based access (e2e)', () => {
           firstName: 'Self',
         }).expect(403);
 
-        expect(await prisma.user.count({ where: { firstName: 'Hacked' } })).toBe(
-          0,
-        );
+        expect(
+          await prisma.user.count({ where: { firstName: 'Hacked' } }),
+        ).toBe(0);
       },
     );
 
-    it.each(['ADMIN', 'MANAGER'] as const)('%s can list users', async (role) => {
-      const admin = await registerOrg('Acme');
-      const actor = role === 'ADMIN' ? admin : await makeUser(admin, role);
-      const res = await get(actor, '/api/users').expect(200);
-      expect(res.body.data.length).toBeGreaterThanOrEqual(1);
-      expect(res.body.nextCursor).toBeNull();
-    });
+    it.each(['ADMIN', 'MANAGER'] as const)(
+      '%s can list users',
+      async (role) => {
+        const admin = await registerOrg('Acme');
+        const actor = role === 'ADMIN' ? admin : await makeUser(admin, role);
+        const res = await get(actor, '/api/users').expect(200);
+        expect(res.body.data.length).toBeGreaterThanOrEqual(1);
+        expect(res.body.nextCursor).toBeNull();
+      },
+    );
 
     it('never exposes the password hash', async () => {
       const admin = await registerOrg('Acme');
@@ -277,9 +280,11 @@ describe('Users and role-based access (e2e)', () => {
       const admin = await registerOrg('Acme');
       const manager = await makeUser(admin, 'MANAGER');
 
-      await post(manager, '/api/users', newUserBody('AGENT', 'a@x.example')).expect(
-        201,
-      );
+      await post(
+        manager,
+        '/api/users',
+        newUserBody('AGENT', 'a@x.example'),
+      ).expect(201);
       await post(
         manager,
         '/api/users',
@@ -290,9 +295,11 @@ describe('Users and role-based access (e2e)', () => {
         '/api/users',
         newUserBody('MANAGER', 'm@x.example'),
       ).expect(403);
-      await post(manager, '/api/users', newUserBody('ADMIN', 'z@x.example')).expect(
-        403,
-      );
+      await post(
+        manager,
+        '/api/users',
+        newUserBody('ADMIN', 'z@x.example'),
+      ).expect(403);
       expect(await prisma.user.count({ where: { email: 'z@x.example' } })).toBe(
         0,
       );
@@ -301,16 +308,22 @@ describe('Users and role-based access (e2e)', () => {
     it('answers 409 for a duplicate email, even across orgs and cases', async () => {
       const adminA = await registerOrg('Alpha');
       const adminB = await registerOrg('Beta');
-      await post(adminA, '/api/users', newUserBody('AGENT', 'dup@x.example')).expect(
-        201,
-      );
-      await post(adminA, '/api/users', newUserBody('AGENT', 'DUP@x.example')).expect(
-        409,
-      );
+      await post(
+        adminA,
+        '/api/users',
+        newUserBody('AGENT', 'dup@x.example'),
+      ).expect(201);
+      await post(
+        adminA,
+        '/api/users',
+        newUserBody('AGENT', 'DUP@x.example'),
+      ).expect(409);
       // Emails are globally unique
-      await post(adminB, '/api/users', newUserBody('AGENT', 'dup@x.example')).expect(
-        409,
-      );
+      await post(
+        adminB,
+        '/api/users',
+        newUserBody('AGENT', 'dup@x.example'),
+      ).expect(409);
     });
 
     it.each([
@@ -395,10 +408,13 @@ describe('Users and role-based access (e2e)', () => {
       expect(res.body.nextCursor).toEqual(expect.any(String));
     });
 
-    it.each(['0', '101', 'abc', '1.5'])('answers 400 for limit=%s', async (l) => {
-      const admin = await registerOrg('Acme');
-      await get(admin, `/api/users?limit=${l}`).expect(400);
-    });
+    it.each(['0', '101', 'abc', '1.5'])(
+      'answers 400 for limit=%s',
+      async (l) => {
+        const admin = await registerOrg('Acme');
+        await get(admin, `/api/users?limit=${l}`).expect(400);
+      },
+    );
 
     it('answers 400 for a bad cursor, role or isActive', async () => {
       const admin = await registerOrg('Acme');
@@ -424,7 +440,9 @@ describe('Users and role-based access (e2e)', () => {
         200,
       );
 
-      const inactive = await get(admin, '/api/users?isActive=false').expect(200);
+      const inactive = await get(admin, '/api/users?isActive=false').expect(
+        200,
+      );
       expect(inactive.body.data.map((u: { id: string }) => u.id)).toEqual([
         agent.id,
       ]);
@@ -504,7 +522,9 @@ describe('Users and role-based access (e2e)', () => {
       const url = `/api/users/${agent.id}`;
       await patch(admin, url, {}).expect(400);
       await patch(admin, url, { email: 'new@x.example' }).expect(400);
-      await patch(admin, url, { firstName: 'A', passwordHash: 'x' }).expect(400);
+      await patch(admin, url, { firstName: 'A', passwordHash: 'x' }).expect(
+        400,
+      );
       await patch(admin, url, { organizationId: UNKNOWN_ID }).expect(400);
       await patch(admin, url, { role: 'OWNER' }).expect(400);
       await patch(admin, url, { isActive: 'false' }).expect(400);
@@ -608,9 +628,7 @@ describe('Users and role-based access (e2e)', () => {
           firstName: 'X',
         }).expect(403);
         await get(admin, '/api/users?isActive=false').expect(200);
-        expect(
-          await prisma.user.count({ where: { isActive: false } }),
-        ).toBe(0);
+        expect(await prisma.user.count({ where: { isActive: false } })).toBe(0);
       });
 
       it('cannot promote anyone to manager or admin', async () => {
@@ -654,9 +672,10 @@ describe('Users and role-based access (e2e)', () => {
         200,
       );
 
-      await http().post('/api/auth/refresh').set('Cookie', agent.cookie).expect(
-        401,
-      );
+      await http()
+        .post('/api/auth/refresh')
+        .set('Cookie', agent.cookie)
+        .expect(401);
       await http().post('/api/auth/refresh').set('Cookie', second).expect(401);
       expect(
         await prisma.refreshToken.count({
@@ -773,9 +792,10 @@ describe('Users and role-based access (e2e)', () => {
       await login(agent.email, PASSWORD).expect(401);
       await login(agent.email, NEW_PASSWORD).expect(200);
 
-      await http().post('/api/auth/refresh').set('Cookie', agent.cookie).expect(
-        401,
-      );
+      await http()
+        .post('/api/auth/refresh')
+        .set('Cookie', agent.cookie)
+        .expect(401);
       await http().post('/api/auth/refresh').set('Cookie', second).expect(401);
     });
 
@@ -825,9 +845,7 @@ describe('Users and role-based access (e2e)', () => {
 
   it('exposes /me/password only as POST (route not captured by /:id)', async () => {
     const admin = await registerOrg('Acme');
-    const res = await http()
-      .get('/api/users/me')
-      .set(auth(admin));
+    const res = await http().get('/api/users/me').set(auth(admin));
     // "me" is not a uuid, so GET /:id rejects it: there is no GET /me route
     expect(res.status).toBe(400);
   });
