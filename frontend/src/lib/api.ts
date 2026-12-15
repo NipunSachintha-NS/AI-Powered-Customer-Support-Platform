@@ -1,4 +1,5 @@
 import type { AuthResponse } from "@/types/auth"
+import { readNdjson } from "./ndjson"
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api"
 
@@ -111,6 +112,22 @@ interface RequestOptions extends Omit<RequestInit, "body"> {
 
 /** fetch wrapper: JSON in/out, bearer token, one automatic refresh on 401. */
 export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const res = await request(path, options)
+  if (res.status === 204) return undefined as T
+  return (await res.json()) as T
+}
+
+/**
+ * Like api(), for an endpoint that sends events while it works, one JSON value
+ * per line. Throws an ApiError if it fails before the first one, and any other
+ * error if the connection breaks later.
+ */
+export async function* apiStream<T>(path: string, options: RequestOptions = {}): AsyncGenerator<T> {
+  const res = await request(path, options)
+  if (res.body) yield* readNdjson<T>(res.body)
+}
+
+async function request(path: string, options: RequestOptions): Promise<Response> {
   const { body, retried, headers, ...init } = options
   const res = await fetch(`${API_URL}${path}`, {
     ...init,
@@ -126,12 +143,11 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
   const isAuthRoute = path.startsWith("/auth/")
   if (res.status === 401 && !retried && !isAuthRoute && accessToken) {
     const session = await refreshSession()
-    if (session) return api<T>(path, { ...options, retried: true })
+    if (session) return request(path, { ...options, retried: true })
   }
 
   if (!res.ok) throw await toApiError(res)
-  if (res.status === 204) return undefined as T
-  return (await res.json()) as T
+  return res
 }
 
 async function toApiError(res: Response): Promise<ApiError> {

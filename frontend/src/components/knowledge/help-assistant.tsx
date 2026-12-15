@@ -9,11 +9,13 @@ import { useAuth } from "@/components/providers/auth-provider"
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Textarea } from "@/components/ui/textarea"
-import { api, ApiError } from "@/lib/api"
-import type { HelpAnswer } from "@/types/api"
+import { ApiError, apiStream } from "@/lib/api"
+import type { HelpAnswer, HelpAnswerEvent } from "@/types/api"
 
 /** The server takes at most 12 turns; older ones rarely matter. */
 const MAX_TURNS = 12
+/** And at most this much of each */
+const MAX_TURN_LENGTH = 2_000
 
 interface Turn {
   role: "user" | "assistant"
@@ -21,7 +23,40 @@ interface Turn {
   answer?: HelpAnswer
 }
 
+/** The connection broke while the answer was being written. */
+class AnswerCutOffError extends Error {}
+
+/** Asks, calling onText with the answer so far each time more of it arrives. */
+async function streamAnswer(
+  history: Turn[],
+  onText: (answer: string) => void,
+  signal: AbortSignal
+): Promise<{ content: string; answer: HelpAnswer }> {
+  let content = ""
+  try {
+    const events = apiStream<HelpAnswerEvent>("/assistant/ask", {
+      method: "POST",
+      signal,
+      body: {
+        messages: history
+          .slice(-MAX_TURNS)
+          .map((turn) => ({ role: turn.role, content: turn.content.slice(0, MAX_TURN_LENGTH) })),
+      },
+    })
+    for await (const event of events) {
+      if (event.type === "done") return { content: content.trimEnd(), answer: event }
+      content += event.text
+      onText(content)
+    }
+  } catch (error) {
+    if (!content) throw error
+  }
+  // Half an answer can mislead ("refunds are free…"), so it doesn't count as one
+  throw new AnswerCutOffError()
+}
+
 function errorMessage(error: Error): string {
+  if (error instanceof AnswerCutOffError) return "The answer was cut off. Please ask again."
   if (!(error instanceof ApiError)) return "Could not reach the server. Please try again."
   if (error.status === 429) return "That's a lot of questions at once. Wait a moment and try again."
   if (error.status === 502) return "Couldn't get an answer just now. Please try again."
@@ -47,23 +82,33 @@ export function HelpAssistant() {
   const { user } = useAuth()
   const [turns, setTurns] = useState<Turn[]>([])
   const [question, setQuestion] = useState("")
+  // What has arrived of the answer being written
+  const [partial, setPartial] = useState("")
   const logRef = useRef<HTMLDivElement>(null)
+  // The question being answered; null after starting over, which drops its answer
+  const request = useRef<AbortController>(null)
 
   const ask = useMutation({
-    mutationFn: (history: Turn[]) =>
-      api<HelpAnswer>("/assistant/ask", {
-        method: "POST",
-        body: { messages: history.slice(-MAX_TURNS).map(({ role, content }) => ({ role, content })) },
-      }),
-    onSuccess: (answer) =>
-      setTurns((current) => [...current, { role: "assistant", content: answer.answer, answer }]),
-    onError: (error, history) => {
+    mutationFn: ({ history, controller }: { history: Turn[]; controller: AbortController }) =>
+      streamAnswer(history, (text) => request.current === controller && setPartial(text), controller.signal),
+    onSuccess: (turn, { controller }) => {
+      if (request.current !== controller) return
+      setPartial("")
+      setTurns((current) => [...current, { role: "assistant", ...turn }])
+    },
+    onError: (error, { history, controller }) => {
+      if (request.current !== controller) return
+      setPartial("")
       // Give the question back, so nothing typed is lost
       setTurns(history.slice(0, -1))
       setQuestion(history.at(-1)!.content)
-      toast.error(errorMessage(error))
+      // Aborted: they left the page, so it's no news to them
+      if (!controller.signal.aborted) toast.error(errorMessage(error))
     },
   })
+
+  // Leaving the page stops the answer: every word of it costs tokens
+  useEffect(() => () => request.current?.abort(), [])
 
   // Keep the latest message in view
   useEffect(() => {
@@ -71,13 +116,29 @@ export function HelpAssistant() {
     if (log) log.scrollTop = log.scrollHeight
   }, [turns.length, ask.isPending])
 
+  // Follow the answer as it grows, unless the reader scrolled up
+  useEffect(() => {
+    const log = logRef.current
+    if (log && log.scrollHeight - log.scrollTop - log.clientHeight < 60) log.scrollTop = log.scrollHeight
+  }, [partial])
+
   function submit() {
     const content = question.trim()
     if (!content || ask.isPending) return
     const history: Turn[] = [...turns, { role: "user", content }]
     setTurns(history)
     setQuestion("")
-    ask.mutate(history)
+    const controller = new AbortController()
+    request.current = controller
+    ask.mutate({ history, controller })
+  }
+
+  function startOver() {
+    request.current?.abort()
+    request.current = null
+    ask.reset()
+    setTurns([])
+    setPartial("")
   }
 
   return (
@@ -92,15 +153,7 @@ export function HelpAssistant() {
         </CardDescription>
         {turns.length > 0 && (
           <CardAction>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setTurns([])
-                ask.reset()
-              }}
-              disabled={ask.isPending}
-            >
+            <Button variant="ghost" size="sm" onClick={startOver}>
               <RotateCcwIcon />
               New conversation
             </Button>
@@ -114,6 +167,8 @@ export function HelpAssistant() {
             role="log"
             aria-label="Conversation"
             aria-live="polite"
+            // Screen readers wait for the whole answer instead of reading every word that arrives
+            aria-busy={ask.isPending}
             className="flex max-h-[28rem] flex-col gap-3 overflow-y-auto"
           >
             {turns.map((turn, i) =>
@@ -160,7 +215,12 @@ export function HelpAssistant() {
                 </div>
               )
             )}
-            {ask.isPending && (
+            {partial && (
+              <p className="bg-muted max-w-[85%] self-start rounded-2xl rounded-bl-sm px-3.5 py-2 text-sm whitespace-pre-line">
+                {partial}
+              </p>
+            )}
+            {ask.isPending && !partial && (
               <p className="text-muted-foreground flex items-center gap-2 self-start px-1 text-sm">
                 <Loader2Icon className="size-4 animate-spin" />
                 Looking through the help articles…

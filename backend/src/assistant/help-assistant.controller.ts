@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Post,
@@ -27,9 +28,15 @@ export class HelpAssistantController {
     return { enabled: this.settings.enabled };
   }
 
-  /** Answers a question from the help articles. Each call costs tokens: 20/min per user. */
+  /**
+   * Answers a question from the help articles, as it's written: one JSON
+   * event per line (NDJSON), the last one `done`. A stream that ends without
+   * it was cut off. Each call costs tokens: 20/min per user.
+   */
   @Post('ask')
   @HttpCode(HttpStatus.OK)
+  // nginx would otherwise collect the answer and send it in one piece
+  @Header('X-Accel-Buffering', 'no')
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   ask(
     @CurrentUser() user: AuthUser,

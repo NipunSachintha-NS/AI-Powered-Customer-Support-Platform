@@ -174,13 +174,15 @@ export interface KnowledgeSearchResult {
   hits: KnowledgeHit[]
 }
 
-/** The help center assistant's answer. answered=false: the articles don't cover it. */
+/** How the help center assistant's answer ended. answered=false: the articles don't cover it. */
 export interface HelpAnswer {
-  answer: string
   answered: boolean
   sources: { articleId: string; title: string; heading: string }[]
   searchMode: "hybrid" | "keyword"
 }
+
+/** The answer while it's written: any number of deltas, then one done. */
+export type HelpAnswerEvent = { type: "delta"; text: string } | ({ type: "done" } & HelpAnswer)
 
 export interface ReplySuggestion {
   reply: string
