@@ -25,7 +25,11 @@ CMD ["node_modules/.bin/prisma", "migrate", "deploy"]
 FROM base AS production-deps
 COPY package.json package-lock.json ./
 # No scripts: the only one generates the Prisma client, which is compiled into dist/
-RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --ignore-scripts
+RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --ignore-scripts \
+  # npm keeps the Prisma CLI, an optional peer of the client: 230 MB that only
+  # the migrate image uses
+  && cd node_modules && rm -rf prisma @prisma/engines @prisma/studio-core @prisma/dev \
+    @electric-sql effect typescript
 
 # The API: compiled code and production dependencies only
 FROM base AS api
