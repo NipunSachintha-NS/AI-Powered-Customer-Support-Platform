@@ -17,7 +17,9 @@ const sectionNumber = (prompt: string, heading: string): number => {
 };
 
 describe('AI reply suggestions (e2e)', () => {
-  const { registerOrg, makeUser, get, post } = useApp({ chat: model });
+  const { registerOrg, makeUser, get, post, patch } = useApp({
+    chat: model,
+  });
 
   let admin: Session;
   let agent: Session;
@@ -144,6 +146,19 @@ describe('AI reply suggestions (e2e)', () => {
     expect(body).toMatchObject({ answered: false, sources: [] });
     expect(model.lastCall!.lastUserMessage).toContain(
       'The knowledge base has nothing on this',
+    );
+  });
+
+  it("doesn't take a former agent's reply for the customer's question", async () => {
+    await post(agent, `/api/tickets/${ticketId}/messages`, {
+      body: 'You will have it by Friday.',
+    }).expect(201);
+    await patch(admin, `/api/users/${agent.id}`, { role: 'CUSTOMER' }).expect(
+      200,
+    );
+    await suggest(admin).expect(200);
+    expect(model.lastCall!.lastUserMessage).toContain(
+      '<message from="support">\nYou will have it by Friday.',
     );
   });
 

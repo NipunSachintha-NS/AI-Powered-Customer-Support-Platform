@@ -6,8 +6,10 @@ import {
   HttpCode,
   HttpStatus,
   Post,
+  Res,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
+import type { Response } from 'express';
 import { AiSettings } from '../ai/ai-settings.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
@@ -41,7 +43,10 @@ export class HelpAssistantController {
   ask(
     @CurrentUser() user: AuthUser,
     @Body({ schema: askSchema }) body: AskInput,
+    @Res({ passthrough: true }) res: Response,
   ) {
-    return this.assistant.ask(user, body);
+    const left = new AbortController();
+    res.once('close', () => left.abort());
+    return this.assistant.ask(user, body, left.signal);
   }
 }

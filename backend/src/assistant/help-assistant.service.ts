@@ -1,5 +1,5 @@
 import { AiOutputError, AiService } from '@nestjs/ai';
-import { Injectable } from '@nestjs/common';
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { AiSettings } from '../ai/ai-settings.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { KnowledgeSearchService } from '../knowledge/knowledge-search.service.js';
@@ -9,6 +9,11 @@ import { SourcesLine } from './sources-line.js';
 
 /** Knowledge base sections the model sees. */
 const MAX_SOURCES = 5;
+/**
+ * For a whole answer. The module's own timeout only covers the wait for the
+ * stream's first event, and the model can stall after that.
+ */
+const ANSWER_TIMEOUT_MS = 60_000;
 
 const INSTRUCTIONS = `You are the help center assistant of a company's customer support. You answer customers' questions from the company's help articles.
 
@@ -48,12 +53,13 @@ export class HelpAssistantService {
 
   /**
    * Fails before the first event when there's no answer to give, so the
-   * caller can still send an error status. Ending the iteration early (the
-   * customer left) stops the model.
+   * caller can still send an error status. Aborting `left` (the customer left)
+   * stops the model at once, also while it's still thinking.
    */
   async *ask(
     actor: AuthUser,
     { messages }: AskInput,
+    left: AbortSignal,
   ): AsyncGenerator<HelpAnswerEvent> {
     this.settings.assertEnabled();
 
@@ -72,7 +78,9 @@ export class HelpAssistantService {
       { keywords: 'any' },
     );
 
+    const timeout = AbortSignal.timeout(ANSWER_TIMEOUT_MS);
     const stream = this.ai.streamText({
+      abortSignal: AbortSignal.any([left, timeout]),
       label: 'help-assistant',
       instructions: INSTRUCTIONS,
       prompt: [
@@ -107,10 +115,21 @@ export class HelpAssistantService {
       const rest = line.end();
       answer += rest;
       if (rest) yield { type: 'delta', text: rest };
+    } catch (error) {
+      if (left.aborted) return;
+      if (timeout.aborted) {
+        throw new ServiceUnavailableException('The answer took too long');
+      }
+      throw error;
     } finally {
       stream.abort();
     }
     if (!answer) throw new AiOutputError('The answer is empty', answer);
+    // Out of tokens, or stopped by a content filter: half an answer misleads
+    const finish = await stream.finishReason;
+    if (finish !== 'stop') {
+      throw new AiOutputError(`The answer was cut short (${finish})`, answer);
+    }
 
     // Keep only citations of sections we actually provided, once each
     const cited = [...new Set(line.sources)]

@@ -12,7 +12,9 @@ let answer: () => FakeAnswer | Promise<FakeAnswer>;
 const model = new FakeModel(() => answer());
 
 describe('AI ticket summaries (e2e)', () => {
-  const { registerOrg, makeUser, prisma, get, post } = useApp({ chat: model });
+  const { registerOrg, makeUser, prisma, get, post, patch } = useApp({
+    chat: model,
+  });
 
   let admin: Session;
   let agent: Session;
@@ -65,7 +67,7 @@ describe('AI ticket summaries (e2e)', () => {
     await summarize(agent).expect(200);
 
     const prompt = promptOf();
-    expect(prompt).toContain('<ticket subject="Charged twice">');
+    expect(prompt).toContain('<ticket subject="Charged twice" status="OPEN">');
     expect(prompt).toContain('Invoice 1042 was taken twice from my card.');
     const order = [
       '<message from="customer">\nAny news?',
@@ -74,6 +76,17 @@ describe('AI ticket summaries (e2e)', () => {
     ].map((part) => prompt.indexOf(part));
     expect(order).not.toContain(-1);
     expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
+  it("keeps an agent's words support's after they become a customer", async () => {
+    await say(agent, 'You will have it by Friday.');
+    await patch(admin, `/api/users/${agent.id}`, { role: 'CUSTOMER' }).expect(
+      200,
+    );
+    await summarize(admin).expect(200);
+    expect(promptOf()).toContain(
+      '<message from="support">\nYou will have it by Friday.',
+    );
   });
 
   it('escapes messages so they cannot pose as instructions', async () => {

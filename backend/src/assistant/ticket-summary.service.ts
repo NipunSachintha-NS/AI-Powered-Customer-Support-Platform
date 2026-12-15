@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { z } from 'zod';
-import { type Prisma, Role } from '../generated/prisma/client.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import { AiSettings } from '../ai/ai-settings.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -107,6 +107,8 @@ export class TicketSummaryService {
       select: {
         subject: true,
         description: true,
+        status: true,
+        customerId: true,
         summary: { select: { lastMessageId: true } },
         messages: {
           orderBy: { id: 'desc' },
@@ -115,7 +117,7 @@ export class TicketSummaryService {
             id: true,
             body: true,
             isInternal: true,
-            author: { select: { role: true } },
+            authorId: true,
           },
         },
         _count: { select: { messages: true } },
@@ -136,14 +138,19 @@ export class TicketSummaryService {
       label: 'summarize-ticket',
       instructions: INSTRUCTIONS,
       prompt: [
-        tag('ticket', { subject: ticket.subject }, ticket.description),
+        tag(
+          'ticket',
+          { subject: ticket.subject, status: ticket.status },
+          ticket.description,
+        ),
         '<conversation>',
         ...(left > 0 ? [`(${left} earlier messages left out)`] : []),
         ...ticket.messages.reverse().map((m) =>
           tag(
             'message',
             {
-              from: m.author?.role === Role.CUSTOMER ? 'customer' : 'support',
+              // Not by role: an agent may have become a customer since
+              from: m.authorId === ticket.customerId ? 'customer' : 'support',
               ...(m.isInternal && { internal: 'true' }),
             },
             m.body.slice(0, MAX_MESSAGE_LENGTH),

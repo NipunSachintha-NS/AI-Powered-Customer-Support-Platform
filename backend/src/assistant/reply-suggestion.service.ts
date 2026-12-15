@@ -1,7 +1,6 @@
 import { AiService } from '@nestjs/ai';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { z } from 'zod';
-import { Role } from '../generated/prisma/client.js';
 import { AiSettings } from '../ai/ai-settings.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { KnowledgeSearchService } from '../knowledge/knowledge-search.service.js';
@@ -75,6 +74,7 @@ export class ReplySuggestionService {
       select: {
         subject: true,
         description: true,
+        customerId: true,
         customer: { select: { firstName: true } },
         messages: {
           // Internal notes stay internal: they never reach the model, so they
@@ -82,14 +82,15 @@ export class ReplySuggestionService {
           where: { isInternal: false },
           orderBy: { id: 'desc' },
           take: MAX_MESSAGES,
-          select: { body: true, author: { select: { role: true } } },
+          select: { body: true, authorId: true },
         },
       },
     });
     if (!ticket) throw new NotFoundException('Ticket not found');
 
     const messages = ticket.messages.reverse().map((m) => ({
-      from: m.author?.role === Role.CUSTOMER ? 'customer' : 'support',
+      // Not by role: an agent may have become a customer since
+      from: m.authorId === ticket.customerId ? 'customer' : 'support',
       body: m.body,
     }));
     const latestFromCustomer =

@@ -17,11 +17,18 @@ describe('SourcesLine', () => {
     ['SOURCES: none\nSorry.\n\nAsk us.', [], 'Sorry.\n\nAsk us.'],
     ['\nsources: [2]\r\n\r\n14 days.', [2], '14 days.'],
     ['SOURCES: sections 1 and 2\nYes.', [1, 2], 'Yes.'],
+    ['SOURCES: 1-3\nYes.', [1, 2, 3], 'Yes.'],
+    ['SOURCES: 1 & 4–5\nYes.', [1, 4, 5], 'Yes.'],
+    ['SOURCES: N/A\nSorry.', [], 'Sorry.'],
+    ['**SOURCES:** 1\nYes.', [1], 'Yes.'],
+    ['**SOURCES**: 2\n**Yes.**', [2], '**Yes.**'],
+    ['SOURCES: 1\n- Open Billing', [1], '- Open Billing'],
     // The next line starts with a number that isn't a citation
     ['SOURCES: 1\n30 days.', [1], '30 days.'],
     // Not what it was asked for, but still an answer
     ['SOURCES: 1 You have 30 days.', [1], 'You have 30 days.'],
     ['Within 30 days.', [], 'Within 30 days.'],
+    ['**Within** 30 days.', [], '**Within** 30 days.'],
     ['Sour milk is fine.', [], 'Sour milk is fine.'],
     ['SOURCES: 1', [1], ''],
     ['', [], ''],

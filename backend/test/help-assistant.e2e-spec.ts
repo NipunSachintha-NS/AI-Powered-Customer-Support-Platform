@@ -1,4 +1,5 @@
 import { FakeModel, providerError, type FakeAnswer } from '@nestjs/ai/testing';
+import { vi } from 'vitest';
 import { eventually } from './support/eventually.js';
 import { useApp, type Session } from './support/harness.js';
 
@@ -183,11 +184,37 @@ describe('Help center assistant (e2e)', () => {
     await eventually(async () => expect(abortSignal!.aborted).toBe(true));
   });
 
-  it('cuts the connection when the model fails halfway', async () => {
-    answer = () => ({
-      text: 'SOURCES: 1\nWithin 14',
-      streamError: new Error('upstream exploded'),
-    });
+  it('stops a model that is still thinking when the customer leaves', async () => {
+    answer = () => ({ text: 'SOURCES: 1\nYes.', chunkDelay: 10_000 });
+    const leave = new AbortController();
+    const pending = open(leave.signal);
+    await eventually(async () => expect(model.calls).toHaveLength(1));
+    const { abortSignal } = model.lastCall!.options;
+    leave.abort();
+    await expect(pending).rejects.toThrow();
+    await eventually(async () => expect(abortSignal!.aborted).toBe(true));
+  });
+
+  it('gives up on a model that stalls after it started', async () => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const spy = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockImplementation((ms) => timeout(ms === 60_000 ? 300 : ms));
+    answer = () => ({ text: 'SOURCES: 1\nYes.', chunkDelay: 10_000 });
+    const { body } = await post(
+      customer,
+      '/api/assistant/ask',
+      ask('How long do refunds take?'),
+    ).expect(503);
+    spy.mockRestore();
+    expect(body.message).toBe('The answer took too long');
+  });
+
+  it.each([
+    ['fails halfway', { streamError: new Error('upstream exploded') }],
+    ['runs out of tokens', { finishReason: 'length' as const }],
+  ])('cuts the connection when the model %s', async (_, ending) => {
+    answer = () => ({ text: 'SOURCES: 1\nWithin 14', ...ending });
     const reader = await open();
     let text = '';
     const readAll = async () => {
