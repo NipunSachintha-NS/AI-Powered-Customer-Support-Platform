@@ -1,5 +1,12 @@
 /** Larger than any article can be (50,000 characters), with room for Markdown syntax. */
 export const MAX_IMPORT_BYTES = 1_000_000
+/** A PDF carries fonts and pictures too */
+export const MAX_PDF_BYTES = 20_000_000
+
+/** By content, not by name: PDFs start with "%PDF-", give or take a few bytes. */
+export async function isPdf(file: Blob): Promise<boolean> {
+  return (await file.slice(0, 1024).text()).includes("%PDF-")
+}
 
 /**
  * A Markdown or plain-text file as an article: a "# Heading" on its first
@@ -21,5 +28,5 @@ export function articleFromFile(fileName: string, text: string): { title: string
   return { title: (name.charAt(0).toUpperCase() + name.slice(1)).slice(0, 200), body: content }
 }
 
-/** NUL characters don't occur in text: it's a PDF, an image or another binary file. */
+/** NUL characters don't occur in text: it's an image, a Word document or another binary file. */
 export const looksBinary = (text: string) => text.includes("\u0000")

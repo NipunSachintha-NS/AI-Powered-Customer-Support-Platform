@@ -132,6 +132,7 @@ flowchart LR
 - **Help center:** customers search in their own words and read articles. While a customer types a new ticket's subject, matching articles appear under it, so they can find the answer without waiting for an agent.
 - **Help center assistant:** customers ask in their own words and get a short answer from the published articles, with links to the sections it used. Follow-up questions are searched together with the question before them ("and for annual plans?"). When the articles don't cover it, the assistant says so instead of guessing, and offers "Contact support", which opens a new ticket already filled in with the questions asked. The conversation lives in the browser and the server keeps no state; it's the customer's own conversation, so an edited history can only mislead themselves, and answers still come only from the articles.
 - **AI reply drafts for agents:** "Draft with AI" searches the knowledge base with the ticket's subject and latest customer message, then sends the top 5 sections and the public conversation to the model. Internal notes are never sent. The model returns a schema-validated object (`reply`, `sources`, `answered`) and may use only the sections it was given. When they don't cover the question it writes a holding reply, and the UI warns the agent. Cited sources are checked against the sections actually sent and shown as links. The agent always reviews and sends the reply.
+- **PDF import:** PDFs, Markdown and text files become articles. They are read in the browser, so the API never parses a file it can't trust and a large PDF can't hold up other requests. A PDF only stores text at positions, so headings, paragraphs, lists and tables are worked out from font sizes and spacing, and running headers and page numbers are dropped. Headings matter most: search and the AI read an article section by section.
 - **AI ticket triage:** every new ticket gets a category, a priority, a team and a one-line summary for agents from a BullMQ job, so opening a ticket never waits for the model. The model is called outside any transaction. Its answer is applied under the ticket's row lock, the same lock staff edits take, and only to fields nobody has decided: a priority a manager chose when opening the ticket, or one an agent changed while the model was thinking, is kept. Agents see the suggestion and what was applied on the ticket, and it is stored in `ticket_triages` for the analytics dashboard (how often staff disagree with the AI). The model is told to judge what the customer describes, not capitals or "URGENT" in the subject. A sweep every 10 minutes queues tickets from the last hour that were opened while Redis was down. Customers never see categories or triage.
 - **Prompt-injection safeguards:** ticket text and articles go into escaped, tagged blocks, and the instructions say their content is data, never instructions. The output is a structured object rendered as plain text, and nothing reaches a customer without an agent.
 - **Works without AI:** with no `OPENAI_API_KEY`, published articles are still indexed for keyword search, search answers with `mode: "keyword"`, the UI hides the AI features (`GET /api/assistant/status`), and the AI endpoints answer `503` with a clear message. If the embedding provider fails during a search, the search falls back to keywords within 5 seconds instead of failing.
@@ -242,6 +243,10 @@ cd backend
 npm test              # unit tests
 npm run test:e2e      # end-to-end tests against an isolated resolveai_test database
 npm run lint
+
+cd ../frontend
+npm test              # unit tests
+npm run lint
 ```
 
 The e2e suite creates and migrates a separate `resolveai_test` database, and truncates it before each test. It refuses to run against any database whose name doesn't end in `_test`.
@@ -266,4 +271,10 @@ The real-time tests start the app on a random port and connect with `socket.io-c
   - [x] Append-only audit log and the admin audit page
   - [x] Notifications pushed over WebSockets (Socket.IO, Redis adapter), the bell and live updates
   - [x] Analytics dashboard, including how often staff override AI triage, and demo data
-- [ ] **Later:** PDF import, streamed AI answers, per-tenant partitioning of the vector index.
+- [ ] **Phase 5: Finish and ship.**
+  - [x] Import PDFs as articles, keeping their headings, lists and tables
+  - [ ] AI conversation summaries on tickets
+  - [ ] Help assistant answers streamed as they are written
+  - [ ] Docker images and a one-command production stack
+  - [ ] Continuous integration with GitHub Actions
+- [ ] **Later:** per-tenant partitioning of the vector index.

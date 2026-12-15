@@ -29,8 +29,9 @@ import { fullName, isManager, timeAgo } from "@/lib/format"
 import { queryKeys } from "@/lib/queries"
 import type { Article, ArticleStatus } from "@/types/api"
 import { ArticleStatusBadge, IndexStateBadge } from "./article-badges"
-import { articleFromFile, looksBinary, MAX_IMPORT_BYTES } from "./import-file"
+import { articleFromFile, isPdf, looksBinary, MAX_IMPORT_BYTES, MAX_PDF_BYTES } from "./import-file"
 import { Markdown } from "./markdown"
+import { PdfImportError, readPdf } from "./read-pdf"
 
 type Errors = { title?: string; body?: string }
 
@@ -61,6 +62,7 @@ export function ArticleEditor({ article }: { article?: Article }) {
   const [errors, setErrors] = useState<Errors>({})
   const [conflict, setConflict] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [importing, setImporting] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
 
   const manager = !!user && isManager(user.role)
@@ -158,17 +160,37 @@ export function ArticleEditor({ article }: { article?: Article }) {
     setConflict(false)
   }
 
-  /** Fills a new article from a Markdown or text file, read in the browser. */
-  async function importFile(file: File) {
+  /** The file's text as Markdown, or null after telling the user why not. */
+  async function readFile(file: File): Promise<string | null> {
+    if (await isPdf(file)) {
+      if (file.size > MAX_PDF_BYTES) {
+        toast.error("That PDF is too large to import (over 20 MB)")
+        return null
+      }
+      try {
+        return await readPdf(file)
+      } catch (error) {
+        toast.error(error instanceof PdfImportError ? error.message : "Could not read that PDF")
+        return null
+      }
+    }
     if (file.size > MAX_IMPORT_BYTES) {
       toast.error("That file is too large to be an article (over 1 MB)")
-      return
+      return null
     }
     const text = await file.text()
     if (looksBinary(text)) {
-      toast.error("That isn't a text file. Import Markdown (.md) or plain text (.txt).")
-      return
+      toast.error("That file type can't be imported. Use PDF, Markdown (.md) or plain text (.txt).")
+      return null
     }
+    return text
+  }
+
+  /** Fills a new article from a PDF, Markdown or text file, read in the browser. */
+  async function importFile(file: File) {
+    setImporting(true)
+    const text = await readFile(file).finally(() => setImporting(false))
+    if (text === null) return
     const imported = articleFromFile(file.name, text)
     if (imported.body.length > 50_000) {
       toast.error("That file is longer than an article can be (50,000 characters)")
@@ -189,7 +211,7 @@ export function ArticleEditor({ article }: { article?: Article }) {
 
   if (!user) return null
   // After creating, stay busy until the article's page has loaded: no duplicates
-  const busy = save.isPending || remove.isPending || (!article && save.isSuccess)
+  const busy = importing || save.isPending || remove.isPending || (!article && save.isSuccess)
   // Read-only shows the article as published, not leftover local edits
   const shownTitle = readOnly ? article.title : title
   const shownBody = readOnly ? article.body : body
@@ -218,9 +240,9 @@ export function ArticleEditor({ article }: { article?: Article }) {
               <input
                 ref={fileInput}
                 type="file"
-                accept=".md,.markdown,.txt,text/markdown,text/plain"
+                accept=".pdf,.md,.markdown,.txt,application/pdf,text/markdown,text/plain"
                 className="hidden"
-                aria-label="Markdown or text file to import"
+                aria-label="PDF, Markdown or text file to import"
                 onChange={(e) => {
                   const file = e.target.files?.[0]
                   // Cleared, so choosing the same file again imports it again
@@ -229,8 +251,8 @@ export function ArticleEditor({ article }: { article?: Article }) {
                 }}
               />
               <Button variant="outline" onClick={() => fileInput.current?.click()} disabled={busy}>
-                <FileUpIcon />
-                Import file
+                {importing ? <Loader2Icon className="animate-spin" /> : <FileUpIcon />}
+                {importing ? "Reading file…" : "Import file"}
               </Button>
             </>
           ) : (
