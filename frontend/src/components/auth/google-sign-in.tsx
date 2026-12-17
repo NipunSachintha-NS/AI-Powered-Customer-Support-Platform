@@ -12,7 +12,7 @@ interface GoogleIdentity {
     parent: HTMLElement,
     options: {
       theme: "outline" | "filled_black"
-      size: "large"
+      size: "medium"
       text: "continue_with"
       width: number
       locale: string
@@ -76,7 +76,8 @@ export function GoogleSignIn({ onCredential }: { onCredential: (credential: stri
         parent.replaceChildren()
         google.renderButton(parent, {
           theme: resolvedTheme === "dark" ? "filled_black" : "outline",
-          size: "large",
+          // Not large: there Google shows the name and email of whoever used it last
+          size: "medium",
           text: "continue_with",
           locale: "en",
           // Google allows 200 to 400 pixels
@@ -98,7 +99,7 @@ export function GoogleSignIn({ onCredential }: { onCredential: (credential: stri
         <span className="bg-border h-px flex-1" />
       </div>
       {/* Google draws a white box around its button unless the color scheme matches */}
-      <div ref={container} className="flex min-h-10 justify-center [color-scheme:light]" />
+      <div ref={container} className="flex min-h-8 justify-center [color-scheme:light]" />
     </div>
   )
 }
