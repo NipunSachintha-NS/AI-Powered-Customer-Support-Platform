@@ -128,3 +128,10 @@
     @apply font-sans;
   }
 }
+
+/* Glide to the section on the landing page only: in the app, changing page should be instant */
+@media (prefers-reduced-motion: no-preference) {
+  html:has([data-landing]) {
+    scroll-behavior: smooth;
+  }
+}
