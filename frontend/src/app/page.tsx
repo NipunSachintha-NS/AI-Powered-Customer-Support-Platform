@@ -1,4 +1,4 @@
-import { Bricolage_Grotesque } from "next/font/google"
+import { Plus_Jakarta_Sans } from "next/font/google"
 import Link from "next/link"
 import {
   BellIcon,
@@ -14,7 +14,7 @@ import { TicketPreview } from "@/components/landing/ticket-preview"
 import { ThemeToggle } from "@/components/layout/theme-toggle"
 import { LinkButton } from "@/components/ui/link-button"
 
-const display = Bricolage_Grotesque({ subsets: ["latin"] })
+const display = Plus_Jakarta_Sans({ subsets: ["latin"] })
 
 const heading = `${display.className} text-3xl font-semibold tracking-tight text-balance sm:text-4xl`
 
