@@ -10,7 +10,13 @@ interface GoogleIdentity {
   initialize(options: { client_id: string; callback: (response: { credential: string }) => void }): void
   renderButton(
     parent: HTMLElement,
-    options: { theme: "outline" | "filled_black"; size: "large"; text: "continue_with"; width: number }
+    options: {
+      theme: "outline" | "filled_black"
+      size: "large"
+      text: "continue_with"
+      width: number
+      locale: string
+    }
   ): void
 }
 
@@ -26,7 +32,8 @@ let script: Promise<GoogleIdentity> | null = null
 function loadGoogle(): Promise<GoogleIdentity> {
   script ??= new Promise<GoogleIdentity>((resolve, reject) => {
     const element = document.createElement("script")
-    element.src = "https://accounts.google.com/gsi/client"
+    // English like the rest of the app; by default Google picks a language by location
+    element.src = "https://accounts.google.com/gsi/client?hl=en"
     element.async = true
     element.onload = () =>
       window.google ? resolve(window.google.accounts.id) : reject(new Error("Google's script did not start"))
@@ -71,6 +78,7 @@ export function GoogleSignIn({ onCredential }: { onCredential: (credential: stri
           theme: resolvedTheme === "dark" ? "filled_black" : "outline",
           size: "large",
           text: "continue_with",
+          locale: "en",
           // Google allows 200 to 400 pixels
           width: Math.min(400, Math.max(200, parent.clientWidth)),
         })
