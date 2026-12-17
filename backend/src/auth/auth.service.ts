@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   UnauthorizedException,
@@ -14,6 +15,7 @@ import {
 import { AuditService } from '../audit/audit.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PasswordService } from './password.service.js';
+import type { GoogleIdentity } from './google.service.js';
 import { TokenService, type IssuedRefreshToken } from './token.service.js';
 import type { LoginInput, RegisterInput } from './auth.schemas.js';
 import {
@@ -122,6 +124,68 @@ export class AuthService {
     return this.createSession(authUser, meta);
   }
 
+  /**
+   * Signs in a customer whose identity Google vouched for. It never creates an
+   * account: staff decide who their customers are. Staff accounts can do far
+   * more damage, so those keep using their password.
+   *
+   * The messages can be specific, unlike login()'s: the caller has proved that
+   * the address is theirs.
+   */
+  async loginWithGoogle(
+    { googleId, email }: GoogleIdentity,
+    meta: RequestMeta,
+  ): Promise<AuthResult> {
+    const select = { ...authUserSelect, googleId: true } as const;
+    // By Google id first, so a customer who changes their Google email gets in
+    const user =
+      (await this.prisma.user.findUnique({ where: { googleId }, select })) ??
+      (await this.prisma.user.findUnique({ where: { email }, select }));
+
+    if (!user) {
+      throw new ForbiddenException(
+        `No account uses ${email}. Ask the company that supports you to add you as a customer.`,
+      );
+    }
+    if (!user.isActive) {
+      this.recordFailedLogin(user, 'inactive');
+      throw new ForbiddenException('This account is deactivated');
+    }
+    if (user.role !== Role.CUSTOMER) {
+      this.recordFailedLogin(user, 'google-staff');
+      throw new ForbiddenException(
+        'Google sign-in is for customers. Sign in with your email and password.',
+      );
+    }
+
+    const { googleId: linkedId, ...authUser } = user;
+    // Link on first use. Only if still unlinked: the address may have a new
+    // owner at Google, who must not get the old owner's tickets
+    const linked =
+      linkedId === googleId ||
+      (
+        await this.prisma.user.updateMany({
+          where: { id: user.id, OR: [{ googleId: null }, { googleId }] },
+          data: { googleId },
+        })
+      ).count === 1;
+    if (!linked) {
+      this.recordFailedLogin(user, 'google-mismatch');
+      throw new ForbiddenException(
+        'This account is linked to a different Google account. Sign in with your email and password.',
+      );
+    }
+
+    await this.audit.record(this.prisma, {
+      organizationId: user.organizationId,
+      actor: user,
+      action: AuditAction.LOGIN_SUCCEEDED,
+      target: userTarget(user),
+      metadata: { method: 'google' },
+    });
+    return this.createSession(authUser, meta);
+  }
+
   async refresh(rawToken: string, meta: RequestMeta): Promise<AuthResult> {
     const rotated = await this.tokens.rotateRefreshToken(rawToken, meta);
     const user = await this.prisma.user.findUnique({
@@ -143,7 +207,7 @@ export class AuthService {
 
   private recordFailedLogin(
     user: AuthUser,
-    reason: 'password' | 'inactive',
+    reason: 'password' | 'inactive' | 'google-staff' | 'google-mismatch',
   ): void {
     this.audit
       .record(this.prisma, {

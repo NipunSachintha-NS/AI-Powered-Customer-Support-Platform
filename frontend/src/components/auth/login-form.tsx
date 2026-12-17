@@ -5,6 +5,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Loader2Icon } from "lucide-react"
 import { toast } from "sonner"
+import { GoogleSignIn } from "@/components/auth/google-sign-in"
 import { useAuth } from "@/components/providers/auth-provider"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -14,27 +15,21 @@ import { Input } from "@/components/ui/input"
 import { ApiError } from "@/lib/api"
 import { loginSchema } from "@/lib/validation/auth"
 import { fieldErrors } from "@/lib/validation/form"
+import type { User } from "@/types/auth"
 
 export function LoginForm() {
-  const { login } = useAuth()
+  const { login, loginWithGoogle } = useAuth()
   const router = useRouter()
   const [errors, setErrors] = useState<Record<string, { message: string }[]>>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
 
-  async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setFormError(null)
-
-    const parsed = loginSchema.safeParse(Object.fromEntries(new FormData(event.currentTarget)))
-    if (!parsed.success) {
-      setErrors(fieldErrors(parsed.error))
-      return
-    }
+  async function signIn(attempt: () => Promise<User>) {
     setErrors({})
+    setFormError(null)
     setPending(true)
     try {
-      const user = await login(parsed.data)
+      const user = await attempt()
       toast.success(`Welcome back, ${user.firstName}!`)
       router.replace("/dashboard")
     } catch (error) {
@@ -48,6 +43,18 @@ export function LoginForm() {
     } finally {
       setPending(false)
     }
+  }
+
+  async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setFormError(null)
+
+    const parsed = loginSchema.safeParse(Object.fromEntries(new FormData(event.currentTarget)))
+    if (!parsed.success) {
+      setErrors(fieldErrors(parsed.error))
+      return
+    }
+    await signIn(() => login(parsed.data))
   }
 
   return (
@@ -93,6 +100,7 @@ export function LoginForm() {
               {pending && <Loader2Icon className="animate-spin" />}
               Sign in
             </Button>
+            <GoogleSignIn onCredential={(credential) => void signIn(() => loginWithGoogle(credential))} />
             <p className="text-muted-foreground text-center text-sm">
               New to ResolveAI?{" "}
               <Link href="/register" className="text-foreground underline underline-offset-4">

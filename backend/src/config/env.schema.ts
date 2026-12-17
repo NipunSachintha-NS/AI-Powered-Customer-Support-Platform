@@ -30,6 +30,13 @@ export const envSchema = z.object({
   JWT_ACCESS_TTL_SECONDS: z.coerce.number().int().positive().default(900),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(7),
 
+  // "Continue with Google" for customers. Optional: without it the button is hidden
+  GOOGLE_CLIENT_ID: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => v || undefined),
+
   // AI (OpenAI). Optional: without a key, search is keyword-only and AI
   // drafting is off. An empty value counts as not set.
   OPENAI_API_KEY: z

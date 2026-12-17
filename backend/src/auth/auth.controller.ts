@@ -16,13 +16,16 @@ import { Public } from '../common/decorators/public.decorator.js';
 import { AuthThrottle } from '../rate-limit/auth-throttle.js';
 import type { Env } from '../config/env.schema.js';
 import {
+  googleLoginSchema,
   loginSchema,
   registerSchema,
+  type GoogleLoginInput,
   type LoginInput,
   type RegisterInput,
 } from './auth.schemas.js';
 import { AuthService, type AuthResult } from './auth.service.js';
 import type { AuthUser, RequestMeta } from './auth.types.js';
+import { GoogleService } from './google.service.js';
 
 export const REFRESH_COOKIE = 'refresh_token';
 
@@ -35,6 +38,7 @@ export const REFRESH_COOKIE = 'refresh_token';
 export class AuthController {
   constructor(
     private readonly auth: AuthService,
+    private readonly google: GoogleService,
     private readonly config: ConfigService<Env, true>,
   ) {}
 
@@ -59,6 +63,29 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     return this.respond(res, await this.auth.login(body, this.meta(req)));
+  }
+
+  /** Tells the sign-in page whether to show Google's button. */
+  @Public()
+  @Get('google')
+  googleSettings(): { clientId: string | null } {
+    return { clientId: this.google.clientId };
+  }
+
+  @Public()
+  @AuthThrottle()
+  @Post('google')
+  @HttpCode(HttpStatus.OK)
+  async googleLogin(
+    @Body({ schema: googleLoginSchema }) body: GoogleLoginInput,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const identity = await this.google.verify(body.credential);
+    return this.respond(
+      res,
+      await this.auth.loginWithGoogle(identity, this.meta(req)),
+    );
   }
 
   // Not under AuthThrottle: a 256-bit random token can't be guessed, and the

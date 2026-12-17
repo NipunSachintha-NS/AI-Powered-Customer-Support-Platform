@@ -21,3 +21,9 @@ export const loginSchema = z.object({
   password: z.string().min(1).max(128),
 });
 export type LoginInput = z.infer<typeof loginSchema>;
+
+export const googleLoginSchema = z.object({
+  // The ID token from Google's button; real ones are about 1,200 characters
+  credential: z.string().min(1).max(4096),
+});
+export type GoogleLoginInput = z.infer<typeof googleLoginSchema>;

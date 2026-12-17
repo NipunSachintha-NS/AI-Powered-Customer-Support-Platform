@@ -77,6 +77,7 @@ In the knowledge base, agents write and edit drafts; managers and admins also pu
 - **Rotation with reuse detection:** every refresh spends the token and issues a new one in the same "family". Replaying a spent token is treated as theft, and the whole family is revoked. A 15-second grace window lets two tabs refresh at the same time without signing the user out.
 - **Global guard:** every route requires a valid token unless it is marked `@Public()`. The user is reloaded on every request, so a deactivated account or a role change takes effect immediately.
 - **Timing-safe login:** unknown emails are checked against a dummy Argon2 hash, so response time doesn't reveal which emails are registered.
+- **Google sign-in (customers only, optional):** the API checks the ID token itself: signature against Google's public keys, audience, issuer, expiry and a verified email. The first sign-in links the account to Google's permanent user id, so a later owner of the same address can't get in. It never creates accounts, and staff keep using passwords.
 - **Hardening:** rate limiting (10/min on login and register), an origin check against login CSRF, `helmet` security headers, strict CORS, and validated environment variables (the app refuses to start without a strong JWT secret).
 
 ## Ticket lifecycle
@@ -173,6 +174,7 @@ cd backend
 cp .env.example .env
 # Set JWT_ACCESS_SECRET in .env, e.g. the output of: openssl rand -base64 32
 # Optional: set OPENAI_API_KEY to turn on semantic search and AI reply drafts
+# Optional: set GOOGLE_CLIENT_ID to let customers sign in with Google
 npm install            # also generates the Prisma client
 npm run db:deploy      # apply database migrations
 npm run start:dev
@@ -233,6 +235,8 @@ flowchart LR
 | `GET` | `/api/health`, `/api/health/ready` | Public: the process is up; it can serve requests |
 | `POST` | `/api/auth/register` | Public: creates an organization and its admin |
 | `POST` | `/api/auth/login` | Public |
+| `GET` | `/api/auth/google` | Public: the Google client ID, or null when Google sign-in is off |
+| `POST` | `/api/auth/google` | Public: customers, with a Google ID token |
 | `POST` | `/api/auth/refresh` | Refresh cookie |
 | `POST` | `/api/auth/logout` | Refresh cookie |
 | `GET` | `/api/auth/me` | Signed in |

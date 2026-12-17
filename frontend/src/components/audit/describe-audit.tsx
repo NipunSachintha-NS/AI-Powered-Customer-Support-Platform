@@ -47,6 +47,12 @@ export const auditActionGroups: { label: string; actions: AuditAction[] }[] = [
 ]
 
 /** Entries an admin should look at: someone may be attacking an account. */
+const loginFailures: Record<string, string> = {
+  inactive: "the account is deactivated",
+  "google-staff": "staff can't use Google sign-in",
+  "google-mismatch": "a different Google account is linked",
+}
+
 export const isWarning = (action: AuditAction) => action === "LOGIN_FAILED" || action === "SESSION_REUSE_DETECTED"
 
 const str = (value: unknown): string | null => (typeof value === "string" ? value : null)
@@ -68,12 +74,12 @@ export function describeAudit(entry: AuditLogEntry): React.ReactNode {
     case "ORGANIZATION_CREATED":
       return <>Created the organization {subject}</>
     case "LOGIN_SUCCEEDED":
-      return null
+      return meta.method === "google" ? <>With Google</> : null
     case "LOGIN_FAILED":
       return (
         <>
           Failed sign-in as {subject}:{" "}
-          {meta.reason === "inactive" ? "the account is deactivated" : "wrong password"}
+          {typeof meta.reason === "string" ? (loginFailures[meta.reason] ?? "wrong password") : "wrong password"}
         </>
       )
     case "SESSION_REUSE_DETECTED":

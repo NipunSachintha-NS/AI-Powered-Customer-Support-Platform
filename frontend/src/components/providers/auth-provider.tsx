@@ -12,6 +12,8 @@ interface AuthContextValue {
   user: User | null
   status: AuthStatus
   login: (values: LoginValues) => Promise<User>
+  /** With the ID token from Google's button. Customers only. */
+  loginWithGoogle: (credential: string) => Promise<User>
   register: (values: RegisterValues) => Promise<User>
   logout: () => Promise<void>
 }
@@ -60,6 +62,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [applySession]
   )
 
+  const loginWithGoogle = useCallback(
+    async (credential: string) => {
+      const session = await api<AuthResponse>("/auth/google", { method: "POST", body: { credential } })
+      applySession(session)
+      return session.user
+    },
+    [applySession]
+  )
+
   const register = useCallback(
     async (values: RegisterValues) => {
       const session = await api<AuthResponse>("/auth/register", { method: "POST", body: values })
@@ -78,8 +89,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [applySession])
 
   const value = useMemo(
-    () => ({ user, status, login, register, logout }),
-    [user, status, login, register, logout]
+    () => ({ user, status, login, loginWithGoogle, register, logout }),
+    [user, status, login, loginWithGoogle, register, logout]
   )
 
   return <AuthContext value={value}>{children}</AuthContext>

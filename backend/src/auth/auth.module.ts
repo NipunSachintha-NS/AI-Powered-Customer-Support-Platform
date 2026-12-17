@@ -6,6 +6,7 @@ import { AuditModule } from '../audit/audit.module.js';
 import type { Env } from '../config/env.schema.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
+import { GoogleKeys, GoogleService } from './google.service.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { RolesGuard } from './guards/roles.guard.js';
 import { PasswordService } from './password.service.js';
@@ -40,6 +41,8 @@ const JWT_AUDIENCE = 'resolveai-api';
   controllers: [AuthController],
   providers: [
     AuthService,
+    GoogleKeys,
+    GoogleService,
     PasswordService,
     TokenService,
     // Global guards run in this order: authenticate first, then check roles.

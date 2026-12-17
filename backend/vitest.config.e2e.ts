@@ -34,6 +34,7 @@ export default defineConfig({
       // Tests sign in many times from one IP; the throttle test lowers this itself
       THROTTLE_AUTH_LIMIT: '1000',
       REDIS_URL: TEST_REDIS_URL,
+      GOOGLE_CLIENT_ID: 'test-client-id',
       // Turns AI features on; the harness swaps the models for offline fakes
       OPENAI_API_KEY: 'test-key-never-sent',
       OPENAI_EMBEDDING_MODEL: 'test-embedding',
