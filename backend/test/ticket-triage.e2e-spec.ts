@@ -275,3 +275,68 @@ describe('Ticket categories (e2e)', () => {
     );
   });
 });
+
+describe('Reading a ticket while it is triaged (e2e)', () => {
+  const { registerOrg, makeUser, get, post, prisma } = useApp();
+
+  it('never shows the triage without what it changed on the ticket', async () => {
+    const admin = await registerOrg('Acme');
+    const customer = await makeUser(admin, 'CUSTOMER');
+    const { body } = await post(customer, '/api/tickets', {
+      subject: 'Charged twice',
+      description: 'Please help.',
+    }).expect(201);
+    const ticketId = body.id as string;
+
+    // Stop the page's read between its query for the ticket and the one for the
+    // triage, and save the triage in that gap
+    const reading = await prisma().$transaction(
+      async (tx) => {
+        await tx.$executeRaw`LOCK TABLE ticket_triages IN ACCESS EXCLUSIVE MODE`;
+        // Sent now; `then` is what makes supertest start
+        const response = get(admin, `/api/tickets/${ticketId}`).then((r) => r);
+        await eventually(async () => {
+          const [row] = await prisma().$queryRaw<{ waiting: bigint }[]>`
+            SELECT count(*) AS waiting FROM pg_stat_activity
+            WHERE wait_event_type = 'Lock' AND datname = current_database()`;
+          expect(Number(row!.waiting)).toBeGreaterThan(0);
+        }, 5_000);
+        await tx.ticket.update({
+          where: { id: ticketId },
+          data: { category: 'BILLING', priority: 'HIGH' },
+        });
+        await tx.ticketTriage.create({
+          data: {
+            ticketId,
+            category: 'BILLING',
+            priority: 'HIGH',
+            summary: 'Charged twice.',
+            reason: 'Money taken wrongly.',
+            model: 'test',
+            appliedCategory: true,
+            appliedPriority: true,
+            appliedTeam: false,
+          },
+        });
+        // In an object: returning the promise itself would wait for it here
+        return { response };
+      },
+      { timeout: 10_000 },
+    );
+
+    // The read started first, so it shows the ticket as it was
+    const during = await reading.response;
+    expect(during.status).toBe(200);
+    expect(during.body).toMatchObject({
+      category: null,
+      priority: 'MEDIUM',
+      triage: null,
+    });
+    const after = await get(admin, `/api/tickets/${ticketId}`).expect(200);
+    expect(after.body).toMatchObject({
+      category: 'BILLING',
+      priority: 'HIGH',
+      triage: { category: 'BILLING' },
+    });
+  });
+});

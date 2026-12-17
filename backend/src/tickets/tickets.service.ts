@@ -278,10 +278,17 @@ export class TicketsService {
   }
 
   async findOne(actor: AuthUser, id: string) {
-    const ticket = await this.prisma.ticket.findFirst({
-      where: { id, ...ticketScope(actor) },
-      select: ticketDetailSelect,
-    });
+    // Prisma loads relations in separate queries. One snapshot for all of them,
+    // or a save in between would show a triage or event without its change.
+    // A callback, because Prisma ignores isolationLevel for a list of one query
+    const ticket = await this.prisma.$transaction(
+      (tx) =>
+        tx.ticket.findFirst({
+          where: { id, ...ticketScope(actor) },
+          select: ticketDetailSelect,
+        }),
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
     if (!ticket) throw new NotFoundException('Ticket not found');
     return forViewer(actor, ticket);
   }
