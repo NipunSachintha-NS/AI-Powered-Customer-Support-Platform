@@ -32,13 +32,13 @@ const staffStats: Stat[] = [
   {
     label: "Assigned to me",
     value: (s) => s.assignedToMe,
-    href: "/tickets?assignee=me",
+    href: "/tickets?view=active&assignee=me",
     hint: "Your active tickets",
   },
   {
     label: "Unassigned",
     value: (s) => s.unassigned,
-    href: "/tickets?assignee=none",
+    href: "/tickets?view=active&assignee=none",
     hint: "Nobody has picked these up",
   },
 ]
@@ -47,7 +47,7 @@ const customerStats: Stat[] = [
   {
     label: "Active requests",
     value: (s) => s.byStatus.OPEN + s.byStatus.IN_PROGRESS + s.byStatus.WAITING_ON_CUSTOMER,
-    href: "/tickets",
+    href: "/tickets?view=active",
     hint: "Still being handled",
   },
   {
@@ -59,7 +59,7 @@ const customerStats: Stat[] = [
   {
     label: "Solved",
     value: (s) => s.byStatus.RESOLVED + s.byStatus.CLOSED,
-    href: "/tickets?view=all",
+    href: "/tickets",
     hint: "Resolved or closed",
   },
 ]
@@ -112,7 +112,7 @@ export function DashboardHome() {
         title={staff ? "My queue" : "Recent requests"}
         description={staff ? "Active tickets assigned to you" : "Your latest tickets"}
         filters={staff ? { status: ACTIVE, assigneeId: "me" } : { status: undefined }}
-        href={staff ? "/tickets?assignee=me" : "/tickets?view=all"}
+        href={staff ? "/tickets?view=active&assignee=me" : "/tickets"}
         empty={
           staff ? "Nothing assigned to you. Pick up an unassigned ticket!" : "You haven't opened any tickets yet."
         }

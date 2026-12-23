@@ -20,7 +20,7 @@ import { useTicketList, type TicketFilters } from "@/lib/queries"
 import type { TicketPriority } from "@/types/api"
 import { PriorityBadge, StatusBadge } from "./ticket-badges"
 
-/** Tabs across the top, in this order. "Active" is everything that still needs work. */
+/** Tabs across the top, in this order; "All" is the default. "Active" is everything that still needs work. */
 const views = {
   all: { label: "All", status: undefined },
   active: { label: "Active", status: "OPEN,IN_PROGRESS,WAITING_ON_CUSTOMER" },
@@ -44,7 +44,7 @@ export function TicketList() {
 
   // Filters live in the URL, so the back button and shared links keep them
   const viewParam = searchParams.get("view")
-  const view: View = viewParam && viewParam in views ? (viewParam as View) : "active"
+  const view: View = viewParam && viewParam in views ? (viewParam as View) : "all"
   const assignee = searchParams.get("assignee") ?? "all"
   const priority = searchParams.get("priority") ?? "all"
   const category = searchParams.get("category") ?? "all"
@@ -83,7 +83,7 @@ export function TicketList() {
   const canCreate = user.role === "CUSTOMER" || isManager(user.role)
   const tickets = data?.pages.flatMap((page) => page.data) ?? []
   const filtered =
-    view !== "active" || assignee !== "all" || priority !== "all" || category !== "all" || !!debouncedSearch
+    view !== "all" || assignee !== "all" || priority !== "all" || category !== "all" || !!debouncedSearch
 
   return (
     <div className="flex flex-col gap-6">
@@ -104,7 +104,7 @@ export function TicketList() {
 
       <div className="flex flex-col gap-3">
         <div className="-mx-1 overflow-x-auto px-1">
-          <Tabs value={view} onValueChange={(value) => setParam("view", value === "active" ? null : value)}>
+          <Tabs value={view} onValueChange={(value) => setParam("view", value === "all" ? null : value)}>
             <TabsList>
               {Object.entries(views).map(([key, { label }]) => (
                 <TabsTrigger key={key} value={key}>
