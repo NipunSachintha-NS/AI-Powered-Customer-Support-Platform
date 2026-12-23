@@ -1,6 +1,7 @@
 import { FakeModel, providerError, type FakeAnswer } from '@nestjs/ai/testing';
 import { eventually } from './support/eventually.js';
 import { useApp, type Session } from './support/harness.js';
+import { ENGLISH_ONLY } from '../src/ai/language.js';
 
 const HOLDING = { object: { reply: 'Hi!', sources: [], answered: false } };
 /** What the fake model answers next: reset before each test. */
@@ -100,6 +101,7 @@ describe('AI reply suggestions (e2e)', () => {
     expect(model.calls).toHaveLength(1);
     const call = model.lastCall!;
     expect(call.instructions).toMatch(/only facts from the <knowledge_base>/);
+    expect(call.instructions).toContain(ENGLISH_ONLY);
     const prompt = call.lastUserMessage!;
     expect(prompt).toContain('<ticket subject="Refund for my order"');
     expect(prompt).toContain('I bought the wrong plan. Can I get a refund?');

@@ -1,5 +1,6 @@
 import { FakeModel, providerError, type FakeAnswer } from '@nestjs/ai/testing';
 import { UNKNOWN_ID, useApp, type Session } from './support/harness.js';
+import { ENGLISH_ONLY } from '../src/ai/language.js';
 
 const SUMMARY = {
   situation: 'The customer was charged twice for invoice 1042.',
@@ -66,6 +67,7 @@ describe('AI ticket summaries (e2e)', () => {
     await say(agent, 'Stripe shows two charges.', true);
     await summarize(agent).expect(200);
 
+    expect(model.lastCall!.instructions).toContain(ENGLISH_ONLY);
     const prompt = promptOf();
     expect(prompt).toContain('<ticket subject="Charged twice" status="OPEN">');
     expect(prompt).toContain('Invoice 1042 was taken twice from my card.');
