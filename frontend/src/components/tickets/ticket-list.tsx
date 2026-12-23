@@ -20,15 +20,15 @@ import { useTicketList, type TicketFilters } from "@/lib/queries"
 import type { TicketPriority } from "@/types/api"
 import { PriorityBadge, StatusBadge } from "./ticket-badges"
 
-/** Tabs across the top. "Active" is everything that still needs work. */
+/** Tabs across the top, in this order. "Active" is everything that still needs work. */
 const views = {
+  all: { label: "All", status: undefined },
   active: { label: "Active", status: "OPEN,IN_PROGRESS,WAITING_ON_CUSTOMER" },
   OPEN: { label: "Open", status: "OPEN" },
   IN_PROGRESS: { label: "In progress", status: "IN_PROGRESS" },
   WAITING_ON_CUSTOMER: { label: "Waiting", status: "WAITING_ON_CUSTOMER" },
   RESOLVED: { label: "Resolved", status: "RESOLVED" },
   CLOSED: { label: "Closed", status: "CLOSED" },
-  all: { label: "All", status: undefined },
 } as const
 type View = keyof typeof views
 
