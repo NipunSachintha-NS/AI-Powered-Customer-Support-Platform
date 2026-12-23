@@ -114,10 +114,10 @@ This creates the **Acme** workspace with 90 days of tickets. Running it again re
 
 | Role | Email |
 |------|-------|
-| Admin | `ada@acme.test` |
-| Manager | `mia@acme.test` |
-| Agent | `grace@acme.test` |
-| Customer | `cara@acme.test` |
+| Admin | `admin@resolveai.com` |
+| Manager | `manager@resolveai.com` |
+| Agent | `agent@resolveai.com` |
+| Customer | `customer@resolveai.com` |
 
 ## ✅ Running Tests
 ```sh

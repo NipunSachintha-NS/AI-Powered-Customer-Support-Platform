@@ -156,14 +156,19 @@ async function main(): Promise<void> {
       passwordHash,
       organizationId: org.id,
     });
-    const admin = person('Ada', 'Lovelace', Role.ADMIN, 'ada@acme.test');
-    const manager = person('Mia', 'Wong', Role.MANAGER, 'mia@acme.test');
+    const admin = person('Ada', 'Lovelace', Role.ADMIN, 'admin@resolveai.com');
+    const manager = person(
+      'Mia',
+      'Wong',
+      Role.MANAGER,
+      'manager@resolveai.com',
+    );
     type Seeded = Prisma.UserCreateManyInput & Person;
     const agents: [Seeded, Seeded, Seeded, Seeded] = [
-      person('Grace', 'Hopper', Role.AGENT, 'grace@acme.test'),
-      person('Alan', 'Turing', Role.AGENT, 'alan@acme.test'),
-      person('Katherine', 'Johnson', Role.AGENT, 'katherine@acme.test'),
-      person('Linus', 'Park', Role.AGENT, 'linus@acme.test'),
+      person('Grace', 'Hopper', Role.AGENT, 'agent@resolveai.com'),
+      person('Alan', 'Turing', Role.AGENT, 'alan@resolveai.com'),
+      person('Katherine', 'Johnson', Role.AGENT, 'katherine@resolveai.com'),
+      person('Linus', 'Park', Role.AGENT, 'linus@resolveai.com'),
     ];
     const customerNames = [
       ['Cara', 'Diaz'],
@@ -188,7 +193,9 @@ async function main(): Promise<void> {
         first,
         last,
         Role.CUSTOMER,
-        i === 0 ? 'cara@acme.test' : `${first.toLowerCase()}@customer.test`,
+        i === 0
+          ? 'customer@resolveai.com'
+          : `${first.toLowerCase()}@customer.test`,
       ),
     );
     await prisma.user.createMany({
@@ -493,9 +500,11 @@ async function main(): Promise<void> {
       `Demo organization ready: ${tickets.length} tickets, ${messages.length} replies, ${events.length} events.`,
     );
     console.log(
-      `Sign in as ada@acme.test (admin), mia@acme.test (manager), grace@acme.test (agent)`,
+      `Sign in as admin@resolveai.com (admin), manager@resolveai.com (manager), agent@resolveai.com (agent)`,
     );
-    console.log(`or cara@acme.test (customer). Password for all: ${PASSWORD}`);
+    console.log(
+      `or customer@resolveai.com (customer). Password for all: ${PASSWORD}`,
+    );
   } finally {
     await prisma.$disconnect();
   }
