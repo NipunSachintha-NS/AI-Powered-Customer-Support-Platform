@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- ResolveAI: a support chat bubble holding the AI sparkle, in the app's violet -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8b5cf6"/>
+      <stop offset="1" stop-color="#4c1d95"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
+  <rect x="12" y="13" width="40" height="30" rx="10" fill="#fff"/>
+  <path d="M20 39 L17 52 L32 42 Z" fill="#fff"/>
+  <path d="M32 17 C33 24 36 27 43 28 C36 29 33 32 32 39 C31 32 28 29 21 28 C28 27 31 24 32 17 Z" fill="#6d28d9"/>
+</svg>
