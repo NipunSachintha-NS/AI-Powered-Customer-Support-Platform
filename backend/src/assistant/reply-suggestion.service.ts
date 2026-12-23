@@ -12,7 +12,7 @@ const MAX_MESSAGES = 10;
 /** Knowledge base sections the model sees. */
 const MAX_SOURCES = 5;
 
-const draftSchema = z.object({
+export const draftSchema = z.strictObject({
   reply: z
     .string()
     .min(1)

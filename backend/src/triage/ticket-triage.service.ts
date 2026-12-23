@@ -21,7 +21,7 @@ import { ACTIVE_STATUSES } from '../tickets/ticket-status.js';
 /** Teams shown to the model; more than this and routing by name stops helping. */
 const MAX_TEAMS = 50;
 
-const triageSchema = z.object({
+export const triageSchema = z.strictObject({
   category: z.enum(TicketCategory),
   priority: z.enum(TicketPriority),
   team: z

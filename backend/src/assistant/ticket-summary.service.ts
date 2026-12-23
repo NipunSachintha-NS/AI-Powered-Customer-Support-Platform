@@ -16,7 +16,7 @@ const MAX_MESSAGES = 60;
 /** A pasted log says little more after this much of it. */
 const MAX_MESSAGE_LENGTH = 3_000;
 
-const summarySchema = z.object({
+export const summarySchema = z.strictObject({
   situation: z
     .string()
     .min(1)
