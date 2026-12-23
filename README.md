@@ -25,7 +25,7 @@ The repository is a monorepo:
 - 🔒 **Secure Authentication** - Short-lived JWTs with rotating refresh tokens, Argon2id passwords, and Google sign-in for customers.
 - 🏢 **Multi-Tenant with Roles** - Each company's data is kept separate, with Admin, Manager, Agent and Customer roles.
 - 🧾 **Audit Log** - Records sign-ins and changes to users, roles, teams and published articles.
-- 🌗 **Light and Dark Themes** - Works on desktop and phones.
+- 🌙 **Dark Theme** - One dark violet look across the app, on desktop and phones.
 - ⚙️ **CI Pipeline** - GitHub Actions runs linting, type checks and all tests, then starts the production stack and tests it.
 
 The AI features need an OpenAI key. Without one, tickets, articles and keyword search still work.

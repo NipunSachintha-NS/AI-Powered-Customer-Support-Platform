@@ -2,7 +2,6 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { useTheme } from "next-themes"
 import { api } from "@/lib/api"
 
 /** The parts of Google Identity Services used here. */
@@ -60,7 +59,6 @@ export function GoogleSignIn({ onCredential }: { onCredential: (credential: stri
     retry: false,
   })
   const clientId = data?.clientId
-  const { resolvedTheme } = useTheme()
   const container = useRef<HTMLDivElement>(null)
   const [failed, setFailed] = useState(false)
   const receive = useEffectEvent(onCredential)
@@ -75,7 +73,7 @@ export function GoogleSignIn({ onCredential }: { onCredential: (credential: stri
         google.initialize({ client_id: clientId, callback: ({ credential }) => current && receive(credential) })
         parent.replaceChildren()
         google.renderButton(parent, {
-          theme: resolvedTheme === "dark" ? "filled_black" : "outline",
+          theme: "filled_black",
           // Not large: there Google shows the name and email of whoever used it last
           size: "medium",
           text: "continue_with",
@@ -88,7 +86,7 @@ export function GoogleSignIn({ onCredential }: { onCredential: (credential: stri
     return () => {
       current = false
     }
-  }, [clientId, resolvedTheme])
+  }, [clientId])
 
   if (!clientId || failed) return null
   return (

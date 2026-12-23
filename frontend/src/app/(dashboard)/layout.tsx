@@ -1,6 +1,5 @@
 import { AuthGate } from "@/components/auth/auth-gate"
 import { AppSidebar } from "@/components/layout/app-sidebar"
-import { ThemeToggle } from "@/components/layout/theme-toggle"
 import { LiveIndicator, NotificationBell } from "@/components/notifications/notification-bell"
 import { RealtimeProvider } from "@/components/providers/realtime-provider"
 import { Separator } from "@/components/ui/separator"
@@ -19,10 +18,7 @@ export default function DashboardLayout({ children }: LayoutProps<"/">) {
               <span className="text-muted-foreground text-sm">ResolveAI</span>
               <div className="ml-auto flex items-center gap-3">
                 <LiveIndicator />
-                <div className="flex items-center gap-1">
-                  <ThemeToggle />
-                  <NotificationBell />
-                </div>
+                <NotificationBell />
               </div>
             </header>
             <div className="mx-auto w-full max-w-6xl flex-1 p-4 sm:p-6">{children}</div>

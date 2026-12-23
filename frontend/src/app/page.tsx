@@ -11,7 +11,6 @@ import {
   type LucideIcon,
 } from "lucide-react"
 import { TicketPreview } from "@/components/landing/ticket-preview"
-import { ThemeToggle } from "@/components/layout/theme-toggle"
 import { LinkButton } from "@/components/ui/link-button"
 
 const display = Plus_Jakarta_Sans({ subsets: ["latin"] })
@@ -237,12 +236,9 @@ export default function HomePage() {
 
       <footer className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-5 py-6 text-sm sm:px-6">
         <p className="text-muted-foreground">ResolveAI, AI-powered customer support</p>
-        <div className="flex items-center gap-2">
-          <LinkButton href="/login" variant="ghost">
-            Sign in
-          </LinkButton>
-          <ThemeToggle />
-        </div>
+        <LinkButton href="/login" variant="ghost">
+          Sign in
+        </LinkButton>
       </footer>
     </div>
   )

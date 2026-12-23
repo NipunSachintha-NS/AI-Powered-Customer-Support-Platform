@@ -126,6 +126,8 @@
   }
   html {
     @apply font-sans;
+    /* Dark scrollbars and form controls, to match the only theme */
+    color-scheme: dark;
   }
 }
 
