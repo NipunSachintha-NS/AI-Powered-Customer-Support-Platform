@@ -4,7 +4,7 @@ import { useState } from "react"
 import { cn } from "cn"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
-import { Loader2Icon, LockIcon, SendIcon, SparklesIcon, TriangleAlertIcon } from "lucide-react"
+import { CheckIcon, Loader2Icon, LockIcon, SendIcon, SparklesIcon, TriangleAlertIcon } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
@@ -39,30 +39,39 @@ export function ReplyBox({ ticket, staff }: ReplyBoxProps) {
 
   const statusItems: Record<string, string> = {
     [KEEP]: `Keep as ${statusLabels[ticket.status]}`,
-    ...Object.fromEntries(
-      statusTransitions[ticket.status].map((s) => [s, `Set to ${statusLabels[s]}`])
-    ),
+    ...Object.fromEntries(statusTransitions[ticket.status].map((s) => [s, `Set to ${statusLabels[s]}`])),
   }
 
+  // Staff who pick a status with nothing written just change the status
+  const hasText = body.trim().length > 0
+  const statusOnly = staff && !hasText && statusAfter !== KEEP
+  const canSubmit = hasText || statusOnly
+
   const send = useMutation({
-    mutationFn: async () => {
-      const message = await api<TicketMessage>(`/tickets/${ticket.id}/messages`, {
-        method: "POST",
-        body: { body, isInternal: asNote },
-      })
-      if (staff && statusAfter !== KEEP) {
-        await api<Ticket>(`/tickets/${ticket.id}`, {
-          method: "PATCH",
-          body: { status: statusAfter as TicketStatus },
+    // What to do is fixed when it starts: typing meanwhile doesn't change it
+    mutationFn: async ({ text, status }: { text: string; status: string }) => {
+      if (text) {
+        await api<TicketMessage>(`/tickets/${ticket.id}/messages`, {
+          method: "POST",
+          body: { body: text, isInternal: asNote },
         })
       }
-      return message
+      if (staff && status !== KEEP) {
+        await api<Ticket>(`/tickets/${ticket.id}`, {
+          method: "PATCH",
+          body: { status: status as TicketStatus },
+        })
+      }
     },
-    onSuccess: () => {
-      setBody("")
-      setDraft(null)
+    onSuccess: (_, { text, status }) => {
+      if (text) {
+        setBody("")
+        setDraft(null)
+      }
       setStatusAfter(KEEP)
-      toast.success(asNote ? "Note added" : "Reply sent")
+      toast.success(
+        text ? (asNote ? "Note added" : "Reply sent") : `Status set to ${statusLabels[status as TicketStatus]}`
+      )
     },
     onError: (error) => {
       toast.error(error instanceof ApiError ? error.message : "Could not send. Please try again.")
@@ -96,6 +105,10 @@ export function ReplyBox({ ticket, staff }: ReplyBoxProps) {
     onError: (error) => toast.error(aiErrorMessage(error)),
   })
 
+  function submit() {
+    send.mutate({ text: hasText ? body : "", status: staff ? statusAfter : KEEP })
+  }
+
   if (closed && !staff) {
     return (
       <p className="text-muted-foreground rounded-lg border border-dashed px-4 py-6 text-center text-sm">
@@ -108,7 +121,7 @@ export function ReplyBox({ ticket, staff }: ReplyBoxProps) {
     <form
       onSubmit={(e) => {
         e.preventDefault()
-        if (body.trim()) send.mutate()
+        if (canSubmit) submit()
       }}
       className={cn(
         "flex flex-col gap-3 rounded-lg border p-3",
@@ -128,7 +141,7 @@ export function ReplyBox({ ticket, staff }: ReplyBoxProps) {
         onKeyDown={(e) => {
           // Ctrl/Cmd + Enter sends
           if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey)) return
-          if (body.trim() && !send.isPending && !suggest.isPending) send.mutate()
+          if (canSubmit && !send.isPending && !suggest.isPending) submit()
         }}
         rows={draft ? 8 : 4}
         maxLength={10_000}
@@ -213,13 +226,9 @@ export function ReplyBox({ ticket, staff }: ReplyBoxProps) {
         ) : (
           <span className="text-muted-foreground text-xs">Our team usually replies within a few hours.</span>
         )}
-        <Button
-          type="submit"
-          disabled={!body.trim() || send.isPending || suggest.isPending}
-          className="sm:ml-auto"
-        >
-          {send.isPending ? <Loader2Icon className="animate-spin" /> : <SendIcon />}
-          {asNote ? "Add note" : "Send reply"}
+        <Button type="submit" disabled={!canSubmit || send.isPending || suggest.isPending} className="sm:ml-auto">
+          {send.isPending ? <Loader2Icon className="animate-spin" /> : statusOnly ? <CheckIcon /> : <SendIcon />}
+          {statusOnly ? statusItems[statusAfter] : asNote ? "Add note" : "Send reply"}
         </Button>
       </div>
       {closed && staff && (
