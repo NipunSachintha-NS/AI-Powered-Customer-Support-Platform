@@ -1,17 +1,7 @@
-# 🎧 ResolveAI – AI-Powered Customer Support Platform
-
-[![CI](https://github.com/NipunSachintha-NS/AI-Powered-Customer-Support-Platform/actions/workflows/ci.yml/badge.svg)](https://github.com/NipunSachintha-NS/AI-Powered-Customer-Support-Platform/actions/workflows/ci.yml)
+#  ResolveAI – AI-Powered Customer Support Platform
 
 ## 📌 Overview
 **ResolveAI** is a full-stack customer support platform that many companies can share. Customers ask questions and get AI answers from the company's own help articles. When a question needs a person, it becomes a ticket: AI sorts it and drafts a reply, and a support agent checks and sends it.
-
-The repository is a monorepo:
-
-| Folder | What it is | Default URL |
-|--------|------------|-------------|
-| [frontend/](frontend) | Next.js web app (landing page, help center, support dashboard) | http://localhost:3000 |
-| [backend/](backend) | NestJS REST API, WebSockets and background jobs | http://localhost:4000/api |
-| [deploy/](deploy) | Production stack: Docker Compose and Caddy | http://localhost:8080 |
 
 ## 🛠️ Features
 - 🤖 **AI Help Assistant** - Answers customers from published articles (RAG), shows its sources, and streams the answer as it is written. If the articles don't cover a question, it says so and offers a ticket.
@@ -39,32 +29,6 @@ The AI features need an OpenAI key. Without one, tickets, articles and keyword s
 - **Authentication:** JWT, refresh token rotation, Google Identity Services
 - **Testing:** Vitest, Supertest
 - **DevOps:** Docker, Docker Compose, Caddy, GitHub Actions
-
-## 🗂️ Project Structure
-```
-AI-Powered-Customer-Support-Platform/
-├── .github/workflows/ci.yml      # Lint, type checks, tests, production smoke test
-├── backend/
-│   ├── prisma/                   # Database schema and migrations
-│   ├── src/
-│   │   ├── auth/                 # Sign-in, tokens, Google, role guards
-│   │   ├── users/ teams/         # People and teams
-│   │   ├── tickets/              # Tickets, messages, status rules
-│   │   ├── knowledge/            # Articles, indexing, hybrid search
-│   │   ├── assistant/            # Help assistant, reply drafts, summaries
-│   │   ├── triage/               # AI triage of new tickets
-│   │   ├── notifications/ realtime/
-│   │   └── analytics/ audit/
-│   └── test/                     # End-to-end tests
-├── frontend/
-│   └── src/
-│       ├── app/                  # Pages: landing, login, tickets, help, analytics, ...
-│       ├── components/           # UI and feature components
-│       └── lib/                  # API client, data hooks, validation
-├── deploy/                       # Production Docker stack
-├── docs/TECHNICAL.md             # Design details and API reference
-└── docker-compose.yml            # PostgreSQL and Redis for development
-```
 
 ## 🚀 Installation
 Prerequisites: **Node.js 22.22+** (or 24), **npm 11** (`npm install -g npm@11`; npm 10 fails to install the backend) and **Docker Desktop**.
@@ -119,16 +83,6 @@ This creates the **Acme** workspace with 90 days of tickets. Running it again re
 | Agent | `agent@resolveai.com` |
 | Customer | `customer@resolveai.com` |
 
-## ✅ Running Tests
-```sh
-cd backend
-npm test                              # unit tests
-npm run test:e2e                      # end-to-end tests, in a separate test database
-
-cd ../frontend
-npm test
-```
-The tests never call OpenAI, so they need no API key.
 
 ## 🚢 Deployment
 The whole app runs with Docker only:
@@ -137,9 +91,5 @@ cd deploy
 cp .env.example .env                  # fill in the two secrets
 docker compose up -d --build          # http://localhost:8080
 ```
-See [deployment details](docs/TECHNICAL.md#deployment) for using your own domain with HTTPS.
-
-## 📖 Learn More
-[docs/TECHNICAL.md](docs/TECHNICAL.md) explains how everything works: authentication, the ticket lifecycle, the AI pipeline, real-time updates and the full API.
 
 ## Thank you for visiting the repository! Feel free to explore and share feedback 🌟
